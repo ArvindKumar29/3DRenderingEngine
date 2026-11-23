@@ -8,6 +8,10 @@ A real-time 3D renderer written from scratch in C++20 and Vulkan 1.3/1.4 (`vulka
   <img src="Results/Rectangle%20rendered%20using%20vertex%20input%20data.png" alt="Rectangle Rendered Using Vertex \\\& Index Buffers" width="45%" />
 &nbsp;&nbsp;
 <img src="Results/Camera%20and%20UI.png" alt=Camera and UI" width="45%" />
+&nbsp;&nbsp;
+<img src="Results/Damaged%20Helmet%20model%20loading%20with%20textures.png" width="45%" />
+&nbsp;&nbsp;
+<img src="Results/Duck%20model%20loading%20with%20textures.png" width="45%" />
 </p>
 <p align="center"><i>To see more rendered results and progress screenshots, check out the <a href="Results/">Results</a> folder.</i></p>
 

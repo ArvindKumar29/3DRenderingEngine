@@ -14,6 +14,13 @@ namespace VKRENDERER
 
 		model.destroy(allocator);
 
+		model.baseColorTexture.imageView = nullptr;
+		model.baseColorTexture.sampler = nullptr;
+
+		if (model.baseColorTexture.image != VK_NULL_HANDLE)
+			vmaDestroyImage(allocator, model.baseColorTexture.image, model.baseColorTexture.allocation);
+		//model.destroy(allocator);
+
 		descriptorSet = nullptr;
 		descriptorPool = nullptr;
 
@@ -164,7 +171,7 @@ namespace VKRENDERER
 		);
 
 		// Model loading
-		model = mesh.loadFromFile("assets/CarConcept.glb", device, *m_cmdBuffer, allocator);
+		model = std::move(mesh.loadFromFile("assets/ABeautifulGame.glb", device, *m_cmdBuffer, window, allocator));
 
 		vk::SamplerCreateInfo samplerInfo = vk::SamplerCreateInfo()
 			.setMagFilter(vk::Filter::eNearest)
@@ -199,9 +206,11 @@ namespace VKRENDERER
 		auto descriptorSets = device.logicalDevice.allocateDescriptorSets(descriptorSetAllocateInfo);
 		descriptorSet = std::move(descriptorSets.front());
 
+		bool hasModelTex = (model.baseColorTexture.imageView != nullptr && model.baseColorTexture.sampler != nullptr);
+
 		vk::DescriptorImageInfo imageInfo = vk::DescriptorImageInfo()
-			.setSampler(*texture.sampler)      
-			.setImageView(*texture.imageView)  
+			.setSampler(hasModelTex ? *model.baseColorTexture.sampler : *texture.sampler)
+			.setImageView(hasModelTex ? *model.baseColorTexture.imageView : *texture.imageView)
 			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
 
 		vk::WriteDescriptorSet writeSet = vk::WriteDescriptorSet()
@@ -229,7 +238,7 @@ namespace VKRENDERER
 			glfwPollEvents();
 			if (inputSystem.isKeyHeld(GLFW_KEY_ESCAPE))
 				glfwSetWindowShouldClose(m_window, true);
-			float moveSpeed = 0.05f;
+			float moveSpeed = 0.025f;
 			glm::vec3 camPos = camera.getPosition();
 			glm::vec3 camRight = glm::normalize(glm::cross(camera.getFront(), WORLD_UP));
 

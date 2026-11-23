@@ -14,9 +14,13 @@ namespace VKRENDERER
 	{
 	public:
 		Texture();
+		Texture(Texture&&) = default; 
+		Texture& operator=(Texture&&) = default;
+		Texture(const Texture&) = delete;
 		~Texture();
 
 		void loadFromFile(const char* filePath, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator);
+		void loadFromMemory(const unsigned char* data, size_t size, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator);
 
 		int width = 0, height = 0, channels = 0;
 		uint32_t imageSize = 0;                 

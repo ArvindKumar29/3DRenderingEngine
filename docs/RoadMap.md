@@ -24,8 +24,8 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 
 ## Milestone 3: assets (December)
 
-* \[ ] Textures with stb\_image
-* \[ ] glTF static meshes with fastgltf
+* \[x] Textures with stb\_image
+* \[x] glTF static meshes with fastgltf
 * \[ ] Descriptor indexing (bindless textures)
 * \[x] CPU and GPU profiling zones with Tracy
 

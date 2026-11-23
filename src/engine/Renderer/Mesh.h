@@ -1,9 +1,12 @@
 #pragma once
 #include "Buffers.h"
 #include "Vertex.h"
+#include "Texture.h"
+#include "../Vulkan/Window.h"
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
 #include <fastgltf/glm_element_traits.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 namespace VKRENDERER
 {
@@ -17,7 +20,14 @@ namespace VKRENDERER
     struct Model {
         vertexBuffer vb;
         indexBuffer ib;
+        Texture baseColorTexture;
         std::vector<Primitive> primitives;
+
+        Model() = default;
+        Model(Model&&) = default;
+        Model& operator=(Model&&) = default;
+        Model(const Model&) = delete;
+        Model& operator=(const Model&) = delete;
 
         void destroy(VmaAllocator allocator) {
             vb.destroy(allocator);
@@ -30,7 +40,9 @@ namespace VKRENDERER
         std::vector<Vertex> allVertices;
         std::vector<uint32_t> allIndices;
         fastgltf::Parser parser;
+            
+
     public:
-        Model loadFromFile(const std::string& filePath, Device& device, vk::raii::CommandBuffer& cmdBuffer, VmaAllocator allocator);
+        Model loadFromFile(const std::string& filePath, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator allocator);
     };
 }
