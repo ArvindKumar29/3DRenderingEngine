@@ -12,6 +12,8 @@ A real-time 3D renderer written from scratch in C++20 and Vulkan 1.3/1.4 (`vulka
 <img src="Results/Damaged%20Helmet%20model%20loading%20with%20textures.png" width="45%" />
 &nbsp;&nbsp;
 <img src="Results/Duck%20model%20loading%20with%20textures.png" width="45%" />
+&nbsp;&nbsp;
+<img src="Results/Descriptor%20Indexing%20Chess%20Game.png" width="45%" />
 </p>
 <p align="center"><i>To see more rendered results and progress screenshots, check out the <a href="Results/">Results</a> folder.</i></p>
 

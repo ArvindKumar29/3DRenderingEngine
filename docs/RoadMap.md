@@ -26,7 +26,7 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 
 * \[x] Textures with stb\_image
 * \[x] glTF static meshes with fastgltf
-* \[ ] Descriptor indexing (bindless textures)
+* \[x] Descriptor indexing (bindless textures)
 * \[x] CPU and GPU profiling zones with Tracy
 
 ## Foundation (January to February)
