@@ -19,7 +19,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${ENGINE_SOURCES})
 target_include_directories(engine PUBLIC ${CMAKE_SOURCE_DIR}/src ${STB_INCLUDE_DIRS})
 
 # Enforces C++20 standard strictly for this engine library.
-target_compile_features(engine PUBLIC cxx_std_20)
+set_target_properties(engine PROPERTIES
+  CXX_STANDARD 20
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+)
 
 # 4. DEPENDENCY LINKING
 # Glues the vcpkg libraries you downloaded to your engine.

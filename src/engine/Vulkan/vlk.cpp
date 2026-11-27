@@ -14,6 +14,18 @@ namespace VKRENDERER
 
 		model.destroy(allocator);
 
+		for (auto& tex : model.textures)
+		{
+			tex.imageView = nullptr;
+			tex.sampler = nullptr;
+			if (tex.image != VK_NULL_HANDLE)
+			{
+				vmaDestroyImage(allocator, tex.image, tex.allocation);
+				tex.image = VK_NULL_HANDLE;
+			}
+		}
+		model.textures.clear();
+
 		model.baseColorTexture.imageView = nullptr;
 		model.baseColorTexture.sampler = nullptr;
 
@@ -174,11 +186,11 @@ namespace VKRENDERER
 		model = std::move(mesh.loadFromFile("assets/ABeautifulGame.glb", device, *m_cmdBuffer, window, allocator));
 
 		vk::SamplerCreateInfo samplerInfo = vk::SamplerCreateInfo()
-			.setMagFilter(vk::Filter::eNearest)
+			.setMagFilter(vk::Filter::eNearest) 
 			.setMinFilter(vk::Filter::eNearest)
 			.setAddressModeU(vk::SamplerAddressMode::eClampToEdge)
 			.setAddressModeV(vk::SamplerAddressMode::eClampToEdge)
-			.setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
+			.setAddressModeW(vk::SamplerAddressMode::eClampToEdge) 
 			.setBorderColor(vk::BorderColor::eFloatOpaqueWhite);
 		depthSampler = vk::raii::Sampler(device.logicalDevice, samplerInfo);
 
@@ -189,9 +201,11 @@ namespace VKRENDERER
 
 		texture.loadFromFile("assets/image.png", device, cmdPool.cmdBuffer, window, allocator);
 
+		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
+
 		vk::DescriptorPoolSize desciprtorPoolSize = vk::DescriptorPoolSize()
 			.setType(vk::DescriptorType::eCombinedImageSampler)
-			.setDescriptorCount(1);
+			.setDescriptorCount(MAX_BINDLESS_TEXTURES);
 		vk::DescriptorPoolCreateInfo poolCreateInfo = vk::DescriptorPoolCreateInfo()
 			.setMaxSets(1)
 			.setPoolSizeCount(1)
@@ -206,19 +220,33 @@ namespace VKRENDERER
 		auto descriptorSets = device.logicalDevice.allocateDescriptorSets(descriptorSetAllocateInfo);
 		descriptorSet = std::move(descriptorSets.front());
 
-		bool hasModelTex = (model.baseColorTexture.imageView != nullptr && model.baseColorTexture.sampler != nullptr);
-
-		vk::DescriptorImageInfo imageInfo = vk::DescriptorImageInfo()
-			.setSampler(hasModelTex ? *model.baseColorTexture.sampler : *texture.sampler)
-			.setImageView(hasModelTex ? *model.baseColorTexture.imageView : *texture.imageView)
-			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
+		std::vector<vk::DescriptorImageInfo> imageInfos;
+		if (!model.textures.empty())
+		{
+			imageInfos.reserve(model.textures.size());
+			for (const auto& tex : model.textures)
+			{
+				imageInfos.push_back(vk::DescriptorImageInfo()
+					.setSampler(*tex.sampler)
+					.setImageView(*tex.imageView)
+					.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal));
+			}
+		}
+		else
+		{
+			bool hasModelTex = (model.baseColorTexture.imageView != nullptr && model.baseColorTexture.sampler != nullptr);
+			imageInfos.push_back(vk::DescriptorImageInfo()
+				.setSampler(hasModelTex ? *model.baseColorTexture.sampler : *texture.sampler)
+				.setImageView(hasModelTex ? *model.baseColorTexture.imageView : *texture.imageView)
+				.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal));
+		}
 
 		vk::WriteDescriptorSet writeSet = vk::WriteDescriptorSet()
 			.setDstSet(*descriptorSet)
 			.setDstBinding(0)
 			.setDstArrayElement(0)
-			.setDescriptorCount(1)
-			.setPImageInfo(&imageInfo)
+			.setDescriptorCount(static_cast<uint32_t>(imageInfos.size()))
+			.setPImageInfo(imageInfos.data())
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
 		device.logicalDevice.updateDescriptorSets(writeSet, nullptr);
 
@@ -238,7 +266,7 @@ namespace VKRENDERER
 			glfwPollEvents();
 			if (inputSystem.isKeyHeld(GLFW_KEY_ESCAPE))
 				glfwSetWindowShouldClose(m_window, true);
-			float moveSpeed = 0.025f;
+			float moveSpeed = 0.005f;
 			glm::vec3 camPos = camera.getPosition();
 			glm::vec3 camRight = glm::normalize(glm::cross(camera.getFront(), WORLD_UP));
 

@@ -47,15 +47,22 @@ namespace VKRENDERER
 			.setTopology(vk::PrimitiveTopology::eTriangleList)
 			.setPrimitiveRestartEnable(vk::False);
 
-		// Descriptor set layout for textures
+		// Bindless Descriptor set layout for textures
+		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
+
 		vk::DescriptorSetLayoutBinding layoutBinding{};
 		layoutBinding.binding = 0;
 		layoutBinding.descriptorType = vk::DescriptorType::eCombinedImageSampler;
-		layoutBinding.descriptorCount = 1;
+		layoutBinding.descriptorCount = MAX_BINDLESS_TEXTURES;
 		layoutBinding.stageFlags = vk::ShaderStageFlagBits::eFragment;
 		layoutBinding.pImmutableSamplers = nullptr;
 
+		vk::DescriptorBindingFlags bindFlags = vk::DescriptorBindingFlagBits::ePartiallyBound;
+		vk::DescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo = vk::DescriptorSetLayoutBindingFlagsCreateInfo()
+			.setBindingFlags(bindFlags);
+
 		vk::DescriptorSetLayoutCreateInfo layoutCreateInfo = vk::DescriptorSetLayoutCreateInfo()
+			.setPNext(&bindingFlagsInfo)
 			.setBindings(layoutBinding)
 			.setBindingCount(1);
 		descriptorSetLayout = ld.createDescriptorSetLayout(layoutCreateInfo);
@@ -105,7 +112,7 @@ namespace VKRENDERER
 		vk::PushConstantRange pushConstantRange = vk::PushConstantRange()
 			.setStageFlags(vk::ShaderStageFlagBits::eVertex)
 			.setOffset(0)
-			.setSize(sizeof(glm::mat4) * 3);
+			.setSize(sizeof(glm::mat4) * 3 + sizeof(uint32_t));	
 
 		vk::PipelineLayoutCreateInfo pipelineLayoutCreateInfo = vk::PipelineLayoutCreateInfo()
 			.setPushConstantRanges(pushConstantRange)

@@ -33,15 +33,20 @@ namespace VKRENDERER
 						return strcmp(availableDeviceExtensions.extensionName, requiredDeviceExtensions) == 0; });
 			});
 
-		// Check for support of required features
 		auto features = pd.template getFeatures2<vk::PhysicalDeviceFeatures2,
 			vk::PhysicalDeviceVulkan11Features,
+			vk::PhysicalDeviceVulkan12Features,
 			vk::PhysicalDeviceVulkan13Features,
 			vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
-		
+
+		auto& vk12 = features.template get<vk::PhysicalDeviceVulkan12Features>();
 		bool supportRequiredFeatures = features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
+			vk12.shaderSampledImageArrayNonUniformIndexing &&
+			vk12.descriptorBindingPartiallyBound &&
+			vk12.runtimeDescriptorArray &&
 			features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
 			features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
+
 		if (hasDGPU && !isDGPU)
 			return false;
 		else
@@ -95,9 +100,14 @@ namespace VKRENDERER
 			.setDynamicRendering(vk::True)
 			.setSynchronization2(vk::True)
 			.setPNext(&vkExtFeatures);
+		vk::PhysicalDeviceVulkan12Features vk12Features = vk::PhysicalDeviceVulkan12Features()
+			.setShaderSampledImageArrayNonUniformIndexing(vk::True)
+			.setDescriptorBindingPartiallyBound(vk::True)
+			.setRuntimeDescriptorArray(vk::True)
+			.setPNext(&vk13Features);
 		vk::PhysicalDeviceVulkan11Features vk11Features = vk::PhysicalDeviceVulkan11Features()
 			.setShaderDrawParameters(vk::True)
-			.setPNext(&vk13Features);
+			.setPNext(&vk12Features);
 
 		vk::DeviceCreateInfo deviceCreateInfo = vk::DeviceCreateInfo()
 			.setPNext(&vk11Features)

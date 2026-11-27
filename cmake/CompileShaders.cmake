@@ -32,7 +32,7 @@ function(add_shader_target TARGET_NAME SHADER_DIR OUT_DIR)
       # -o sets the output file.
       # --target-env=vulkan1.3 ensures the shader has access to modern Vulkan 1.3 features.
       # -g includes debug information so you can debug shaders in tools like RenderDoc.
-      COMMAND Vulkan::glslc ${SHADER} -o ${SPV} --target-env=vulkan1.3 -g
+      COMMAND "${Vulkan_GLSLC_EXECUTABLE}" --target-env=vulkan1.3 -g "${SHADER}" -o "${SPV}"
       
       # CMake will watch the raw ${SHADER} file. 
       # It will ONLY run this heavy compilation step if you actually edited and saved the shader.

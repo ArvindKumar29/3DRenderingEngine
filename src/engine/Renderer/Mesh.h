@@ -15,6 +15,12 @@ namespace VKRENDERER
         uint32_t indexCount;
         int32_t  vertexOffset;
         glm::mat4 transform = glm::mat4(1.0f);
+        uint32_t textureIndex = 0;
+    };
+
+    struct RenderItem {
+        uint32_t primitiveIndex;
+        glm::mat4 transform = glm::mat4(1.0f);
     };
 
     struct Model {
@@ -22,6 +28,9 @@ namespace VKRENDERER
         indexBuffer ib;
         Texture baseColorTexture;
         std::vector<Primitive> primitives;
+        std::vector<RenderItem> renderItems;
+        std::vector<Texture> textures;
+
 
         Model() = default;
         Model(Model&&) = default;
@@ -40,7 +49,8 @@ namespace VKRENDERER
         std::vector<Vertex> allVertices;
         std::vector<uint32_t> allIndices;
         fastgltf::Parser parser;
-            
+        int textureIndex = -1;
+
 
     public:
         Model loadFromFile(const std::string& filePath, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator allocator);
