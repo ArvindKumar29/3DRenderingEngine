@@ -1,11 +1,16 @@
 #version 450
 
+layout(set = 0, binding = 1) uniform SceneUBO
+{
+    mat4 view;
+    mat4 proj;
+    vec4 cameraPos;
+} scene;
+
 layout(push_constant) uniform PC
 {
-	mat4 model;
-	mat4 view;
-	mat4 proj;
-	uint texIndex;
+    mat4 model;
+    uint texIndex;
 } pc;
 
 layout (location = 0) out vec3 fragColor;
@@ -20,9 +25,9 @@ layout (location = 3) in vec3 inNormal;
 
 void main()
 {
-	gl_Position = pc.proj * pc.view * pc.model * vec4(inPosition, 1.0);
-	fragColor = inColor;
-	fragTexCoord = inTexCoord;
-	fragNormal = mat3(transpose(inverse(pc.model))) * inNormal;
-	fragTexIndex = pc.texIndex;
+    gl_Position = scene.proj * scene.view * pc.model * vec4(inPosition, 1.0);
+    fragColor = inColor;
+    fragTexCoord = inTexCoord;
+    fragNormal = mat3(transpose(inverse(pc.model))) * inNormal;
+    fragTexIndex = pc.texIndex;
 }

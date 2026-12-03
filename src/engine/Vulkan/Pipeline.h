@@ -16,11 +16,14 @@ namespace VKRENDERER
 		Pipeline();
 		~Pipeline();
 		void createGraphicsPipeline(vk::raii::Device& ld, vk::Format surfaceFormat, vk::Format depthFormat);
+		void createGridPipeline(vk::raii::Device& ld, vk::Format surfaceFormat, vk::Format depthFormat);
 		std::vector<char> readFile(const std::string& fileName);
 		void createSyncObjects(vk::raii::Device& ld);
 
 		vk::raii::PipelineLayout graphicsPipeLineLayout = nullptr;
 		vk::raii::Pipeline graphicsPipeline = nullptr;
+		vk::raii::PipelineLayout gridPipelineLayout = nullptr;
+		vk::raii::Pipeline gridPipeline = nullptr;
 		vk::raii::Semaphore imageAvailableSemaphores = nullptr;
 		vk::raii::Semaphore renderFinishedSemaphore	 = nullptr;
 		vk::raii::Fence		renderFence				 = nullptr;

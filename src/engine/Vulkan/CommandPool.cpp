@@ -26,7 +26,7 @@ namespace VKRENDERER
 		cmdBuffer = std::move(vk::raii::CommandBuffers(ld, allocInfo).front());
 	}
 
-	void CommandPool::recordCommandBuffer(vk::raii::Device& ld, vk::raii::PhysicalDevice& pd, vk::ImageView imageView, vk::ImageView depthImageView, vk::Extent2D extent, Pipeline& pipeline, Model& model, vk::raii::DescriptorSet& descriptorSet, glm::mat4 view, glm::mat4 proj, glm::mat4 modelMat)
+	void CommandPool::recordCommandBuffer(vk::raii::Device& ld, vk::raii::PhysicalDevice& pd, vk::ImageView imageView, vk::ImageView depthImageView, vk::Extent2D extent, Pipeline& pipeline, Model& model, vk::raii::DescriptorSet& descriptorSet, glm::mat4 view, glm::mat4 proj, glm::mat4 modelMat, Camera& camera)
 	{
 		
 		// Clear screen and set clear color
@@ -86,10 +86,34 @@ namespace VKRENDERER
 		{
 			const auto& prim = model.primitives[item.primitiveIndex];
 			glm::mat4 finalModel = modelMat * item.transform;
-			uint32_t texIdx = prim.textureIndex; 
+			uint32_t texIdx = prim.textureIndex;
+
 			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &finalModel);
-			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, sizeof(glm::mat4) * 3, sizeof(uint32_t), &texIdx);
+			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, sizeof(glm::mat4), sizeof(uint32_t), &texIdx);
 			cmdBuffer.drawIndexed(prim.indexCount, 1, prim.firstIndex, prim.vertexOffset, 0);
+		}
+
+		// Draw infinite ground grid after opaque meshes, before endRendering()
+		if (*pipeline.gridPipeline != VK_NULL_HANDLE)
+		{
+			struct GridPushData
+			{
+				glm::mat4 viewProj;
+				glm::vec4 camPosAndSize;
+			} gridPC{
+				proj * view,
+				glm::vec4(camera.getPosition(), 100.0f)
+			};
+
+			cmdBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline.gridPipeline);
+			cmdBuffer.pushConstants(
+				*pipeline.gridPipelineLayout,
+				vk::ShaderStageFlagBits::eVertex,
+				0,
+				sizeof(GridPushData),
+				&gridPC
+			);
+			cmdBuffer.draw(6, 1, 0, 0);
 		}
 
 		cmdBuffer.endRendering();

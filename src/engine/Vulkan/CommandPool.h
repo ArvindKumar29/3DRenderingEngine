@@ -3,6 +3,7 @@
 #include <spdlog/spdlog.h>
 #include "../Renderer/Buffers.h"
 #include "../Renderer/Mesh.h"
+#include "../Renderer/Camera.h"
 #include "Pipeline.h"
 #include <imgui.h>
 #include <imgui_impl_vulkan.h>
@@ -19,6 +20,6 @@ namespace VKRENDERER
 
 		void createCommandPool(vk::raii::Device& ld, uint32_t queueIndex);
 		void creatCommandBuffer(vk::raii::Device& ld);
-		void recordCommandBuffer(vk::raii::Device& ld, vk::raii::PhysicalDevice& pd, vk::ImageView imageView, vk::ImageView depthImageView, vk::Extent2D extent, Pipeline& pipeline, Model& model, vk::raii::DescriptorSet& descriptorSet, glm::mat4 view, glm::mat4 proj, glm::mat4 modelMat);
+		void recordCommandBuffer(vk::raii::Device& ld, vk::raii::PhysicalDevice& pd, vk::ImageView imageView, vk::ImageView depthImageView, vk::Extent2D extent, Pipeline& pipeline, Model& model, vk::raii::DescriptorSet& descriptorSet, glm::mat4 view, glm::mat4 proj, glm::mat4 modelMat, Camera& camera);
 	};
 }

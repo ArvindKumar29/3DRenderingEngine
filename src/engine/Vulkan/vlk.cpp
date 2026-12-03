@@ -53,6 +53,14 @@ namespace VKRENDERER
 			tracyContext = nullptr;
 		}
 
+		if (sceneUboBuffer != VK_NULL_HANDLE)
+		{
+			vmaDestroyBuffer(allocator, sceneUboBuffer, sceneUboAllocation);
+			sceneUboBuffer = VK_NULL_HANDLE;
+			sceneUboAllocation = nullptr;
+			sceneUboMapped = nullptr;
+		}
+
 		if (allocator != nullptr) {
 			vmaDestroyAllocator(allocator);
 			allocator = nullptr;
@@ -73,6 +81,8 @@ namespace VKRENDERER
 
 		pipeline.graphicsPipeline = nullptr;
 		pipeline.graphicsPipeLineLayout = nullptr;
+		pipeline.gridPipeline = nullptr;
+		pipeline.gridPipelineLayout = nullptr;
 		pipeline.descriptorSetLayout = nullptr;
 
 		window.swapChainImageViews.clear();
@@ -163,6 +173,7 @@ namespace VKRENDERER
 		window.createImageViews(device.logicalDevice);
 
 		pipeline.createGraphicsPipeline(device.logicalDevice, window.swapChainSurfaceFormat.format, window.depthFormat);
+		pipeline.createGridPipeline(device.logicalDevice, window.swapChainSurfaceFormat.format, window.depthFormat);
 		m_GraphicsPipeline = &pipeline.graphicsPipeline;
 
 		cmdPool.createCommandPool(device.logicalDevice, device.graphicsQueueIndex);
@@ -203,13 +214,18 @@ namespace VKRENDERER
 
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
 
-		vk::DescriptorPoolSize desciprtorPoolSize = vk::DescriptorPoolSize()
-			.setType(vk::DescriptorType::eCombinedImageSampler)
-			.setDescriptorCount(MAX_BINDLESS_TEXTURES);
+		std::array<vk::DescriptorPoolSize, 2> poolSizes = {
+			vk::DescriptorPoolSize()
+				.setType(vk::DescriptorType::eCombinedImageSampler)
+				.setDescriptorCount(MAX_BINDLESS_TEXTURES),
+			vk::DescriptorPoolSize()
+				.setType(vk::DescriptorType::eUniformBuffer)
+				.setDescriptorCount(1)
+		};
+
 		vk::DescriptorPoolCreateInfo poolCreateInfo = vk::DescriptorPoolCreateInfo()
 			.setMaxSets(1)
-			.setPoolSizeCount(1)
-			.setPPoolSizes(&desciprtorPoolSize);
+			.setPoolSizes(poolSizes);
 		descriptorPool = device.logicalDevice.createDescriptorPool(poolCreateInfo);
 
 		vk::DescriptorSetAllocateInfo descriptorSetAllocateInfo = vk::DescriptorSetAllocateInfo()
@@ -248,7 +264,37 @@ namespace VKRENDERER
 			.setDescriptorCount(static_cast<uint32_t>(imageInfos.size()))
 			.setPImageInfo(imageInfos.data())
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
-		device.logicalDevice.updateDescriptorSets(writeSet, nullptr);
+
+		VkBufferCreateInfo uboInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+		uboInfo.size = sizeof(SceneUBO);
+		uboInfo.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+		uboInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+		VmaAllocationCreateInfo uboAllocInfo{};
+		uboAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+		uboAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+			VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+		VmaAllocationInfo allocOutInfo{};
+		vmaCreateBuffer(allocator, &uboInfo, &uboAllocInfo, &sceneUboBuffer, &sceneUboAllocation, &allocOutInfo);
+		sceneUboMapped = allocOutInfo.pMappedData;
+
+		vk::DescriptorBufferInfo bufferInfo = vk::DescriptorBufferInfo()
+			.setBuffer(sceneUboBuffer)
+			.setOffset(0)
+			.setRange(sizeof(SceneUBO));
+
+		vk::WriteDescriptorSet uboWriteSet = vk::WriteDescriptorSet()
+			.setDstSet(*descriptorSet)
+			.setDstBinding(1)
+			.setDstArrayElement(0)
+			.setDescriptorCount(1)
+			.setPBufferInfo(&bufferInfo)
+			.setDescriptorType(vk::DescriptorType::eUniformBuffer);
+
+		// Purani single updateDescriptorSets line ki jagah ye 2 lines:
+		std::array<vk::WriteDescriptorSet, 2> writes = { writeSet, uboWriteSet };
+		device.logicalDevice.updateDescriptorSets(writes, nullptr);
 
 	}
 
@@ -257,16 +303,17 @@ namespace VKRENDERER
 	{
 		ZoneScoped;
 		init();
-		time.updateDeltaTime();
-		float dt = time.getDeltaTime();
 		while (!glfwWindowShouldClose(m_window))
 		{
+			time.updateDeltaTime();
+			float dt = time.getDeltaTime();
+
 			inputSystem.updateKeyStates();
 			ui.renderFrame(camera, depthTextureID);
 			glfwPollEvents();
 			if (inputSystem.isKeyHeld(GLFW_KEY_ESCAPE))
 				glfwSetWindowShouldClose(m_window, true);
-			float moveSpeed = 0.005f;
+			float moveSpeed = ui.moveSpeed;
 			glm::vec3 camPos = camera.getPosition();
 			glm::vec3 camRight = glm::normalize(glm::cross(camera.getFront(), WORLD_UP));
 
@@ -285,7 +332,7 @@ namespace VKRENDERER
 				glm::vec2 mouseDelta = inputSystem.isMouseMoved();
 				if (mouseDelta != glm::vec2(0.0f, 0.0f))
 				{
-					float sensitivity = 0.1f;
+					float sensitivity = ui.sensitivity;
 					glm::vec3 currentRot = camera.getRotation();
 					currentRot.y += mouseDelta.x * sensitivity * dt;
 					currentRot.x -= mouseDelta.y * sensitivity * dt;
@@ -325,15 +372,20 @@ namespace VKRENDERER
 		vk::CommandBufferBeginInfo beginInfo{};
 		cmdPool.cmdBuffer.begin(beginInfo);
 		TracyVkCollect(tracyContext, *cmdPool.cmdBuffer);
-		
 		{
 			TracyVkZone(tracyContext, *cmdPool.cmdBuffer, "Main GPU Render Pass");
+
+			SceneUBO sceneData{};
+			sceneData.view = camera.getViewMatrix();
+			sceneData.proj = camera.getProjectionMatrix();
+			sceneData.cameraPos = glm::vec4(camera.getPosition(), 1.0f);
+			memcpy(sceneUboMapped, &sceneData, sizeof(SceneUBO));
 
 			// Transitioning image layout for swapchain image and depth image
 			window.transitionImageLayout(cmdPool.cmdBuffer,
 				window.swapChainImages[imageIndex],
 				vk::ImageLayout::eUndefined,
-				vk::ImageLayout::eAttachmentOptimal,
+				vk::ImageLayout::eColorAttachmentOptimal,
 				vk::AccessFlags2(),
 				vk::AccessFlagBits2::eColorAttachmentWrite,
 				vk::PipelineStageFlagBits2::eTopOfPipe,
@@ -356,7 +408,7 @@ namespace VKRENDERER
 				window.swapChainExtent,
 				pipeline,
 				model, descriptorSet, camera.getViewMatrix(),
-				camera.getProjectionMatrix(), modelMatrix);
+				camera.getProjectionMatrix(), modelMatrix, camera);
 
 			window.transitionImageLayout(cmdPool.cmdBuffer, static_cast<vk::Image>(window.depthImage),
 				vk::ImageLayout::eDepthAttachmentOptimal,

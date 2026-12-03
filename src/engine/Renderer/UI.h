@@ -24,6 +24,10 @@ namespace VKRENDERER
 		void renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID);
 
 		vk::raii::DescriptorPool pool = nullptr;
+
+		float sensitivity = 5.0f;
+		float moveSpeed = 5.0f;  
+
 	private:
 		VkFormat colorAttachmentFormat = VK_FORMAT_UNDEFINED;
 		ImGui_ImplVulkan_PipelineInfo pipelineInfo = {};

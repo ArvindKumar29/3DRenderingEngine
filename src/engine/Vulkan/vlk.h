@@ -29,6 +29,13 @@
 
 namespace VKRENDERER
 {
+	struct alignas(16) SceneUBO
+	{
+		glm::mat4 view;       // 64 bytes (offset 0)
+		glm::mat4 proj;       // 64 bytes (offset 64)
+		glm::vec4 cameraPos;  // 16 bytes (offset 128) -> xyz = camera pos, w = padding
+	};
+
 	class vlk
 	{
 	public:
@@ -87,5 +94,10 @@ namespace VKRENDERER
 
 		VmaAllocator allocator = nullptr;
 		TracyVkCtx tracyContext = nullptr;
+
+		VkBuffer sceneUboBuffer = VK_NULL_HANDLE;
+		VmaAllocation sceneUboAllocation = nullptr;
+		void* sceneUboMapped = nullptr;
+
 	};
 }

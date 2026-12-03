@@ -47,24 +47,35 @@ namespace VKRENDERER
 			.setTopology(vk::PrimitiveTopology::eTriangleList)
 			.setPrimitiveRestartEnable(vk::False);
 
-		// Bindless Descriptor set layout for textures
+		// Bindless Descriptor set layout for textures (binding = 0) + SceneUBO (binding = 1)
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
 
-		vk::DescriptorSetLayoutBinding layoutBinding{};
-		layoutBinding.binding = 0;
-		layoutBinding.descriptorType = vk::DescriptorType::eCombinedImageSampler;
-		layoutBinding.descriptorCount = MAX_BINDLESS_TEXTURES;
-		layoutBinding.stageFlags = vk::ShaderStageFlagBits::eFragment;
-		layoutBinding.pImmutableSamplers = nullptr;
+		vk::DescriptorSetLayoutBinding texBinding{};
+		texBinding.binding = 0;
+		texBinding.descriptorType = vk::DescriptorType::eCombinedImageSampler;
+		texBinding.descriptorCount = MAX_BINDLESS_TEXTURES;
+		texBinding.stageFlags = vk::ShaderStageFlagBits::eFragment;
+		texBinding.pImmutableSamplers = nullptr;
 
-		vk::DescriptorBindingFlags bindFlags = vk::DescriptorBindingFlagBits::ePartiallyBound;
-		vk::DescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo = vk::DescriptorSetLayoutBindingFlagsCreateInfo()
-			.setBindingFlags(bindFlags);
+		vk::DescriptorSetLayoutBinding uboBinding{};
+		uboBinding.binding = 1;
+		uboBinding.descriptorType = vk::DescriptorType::eUniformBuffer;
+		uboBinding.descriptorCount = 1;
+		uboBinding.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
+		uboBinding.pImmutableSamplers = nullptr;
+
+		std::array<vk::DescriptorSetLayoutBinding, 2> bindings = { texBinding, uboBinding };
+		std::array<vk::DescriptorBindingFlags, 2> bindingFlags = {
+			vk::DescriptorBindingFlagBits::ePartiallyBound,
+			vk::DescriptorBindingFlags{}
+		};
+
+		vk::DescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo =
+			vk::DescriptorSetLayoutBindingFlagsCreateInfo().setBindingFlags(bindingFlags);
 
 		vk::DescriptorSetLayoutCreateInfo layoutCreateInfo = vk::DescriptorSetLayoutCreateInfo()
 			.setPNext(&bindingFlagsInfo)
-			.setBindings(layoutBinding)
-			.setBindingCount(1);
+			.setBindings(bindings);
 		descriptorSetLayout = ld.createDescriptorSetLayout(layoutCreateInfo);
 
 		// Dynamic viewport and Scissors
@@ -112,7 +123,7 @@ namespace VKRENDERER
 		vk::PushConstantRange pushConstantRange = vk::PushConstantRange()
 			.setStageFlags(vk::ShaderStageFlagBits::eVertex)
 			.setOffset(0)
-			.setSize(sizeof(glm::mat4) * 3 + sizeof(uint32_t));	
+			.setSize(sizeof(glm::mat4) + sizeof(uint32_t));
 
 		vk::PipelineLayoutCreateInfo pipelineLayoutCreateInfo = vk::PipelineLayoutCreateInfo()
 			.setPushConstantRanges(pushConstantRange)
@@ -140,6 +151,113 @@ namespace VKRENDERER
 
 		// Creating graphics Pipeline
 		graphicsPipeline = vk::raii::Pipeline(ld, nullptr, graphicsPipelineCreateInfo);
+	}
+
+	void Pipeline::createGridPipeline(vk::raii::Device& ld, vk::Format surfaceFormat, vk::Format depthFormat)
+	{
+		auto vertCode = readFile("shaders/grid.vert.spv");
+		auto fragCode = readFile("shaders/grid.frag.spv");
+
+		vk::raii::ShaderModule vertMod = createShaderModule(ld, vertCode);
+		vk::raii::ShaderModule fragMod = createShaderModule(ld, fragCode);
+
+		vk::PipelineShaderStageCreateInfo stages[] = {
+			vk::PipelineShaderStageCreateInfo()
+				.setStage(vk::ShaderStageFlagBits::eVertex)
+				.setModule(*vertMod)
+				.setPName("main"),
+			vk::PipelineShaderStageCreateInfo()
+				.setStage(vk::ShaderStageFlagBits::eFragment)
+				.setModule(*fragMod)
+				.setPName("main")
+		};
+
+		// No vertex buffer bindings needed (uses gl_VertexIndex)
+		vk::PipelineVertexInputStateCreateInfo vertexInput{};
+
+		vk::PipelineInputAssemblyStateCreateInfo inputAssembly = vk::PipelineInputAssemblyStateCreateInfo()
+			.setTopology(vk::PrimitiveTopology::eTriangleList)
+			.setPrimitiveRestartEnable(vk::False);
+
+		std::vector<vk::DynamicState> dynamicStates = { vk::DynamicState::eViewport, vk::DynamicState::eScissor };
+		vk::PipelineDynamicStateCreateInfo dynamicState = vk::PipelineDynamicStateCreateInfo()
+			.setDynamicStates(dynamicStates);
+
+		vk::PipelineViewportStateCreateInfo viewportState = vk::PipelineViewportStateCreateInfo()
+			.setViewportCount(1)
+			.setScissorCount(1);
+
+		// CullMode = None taaki upar aur neeche dono side se grid dikhe
+		vk::PipelineRasterizationStateCreateInfo rasterizer = vk::PipelineRasterizationStateCreateInfo()
+			.setDepthClampEnable(vk::False)
+			.setRasterizerDiscardEnable(vk::False)
+			.setPolygonMode(vk::PolygonMode::eFill)
+			.setLineWidth(1.0f)
+			.setCullMode(vk::CullModeFlagBits::eNone)
+			.setFrontFace(vk::FrontFace::eCounterClockwise)
+			.setDepthBiasEnable(vk::False);
+
+		// Depth test ON (chess pieces grid ko occlude karein), depth write OFF
+		vk::PipelineDepthStencilStateCreateInfo depthStencil = vk::PipelineDepthStencilStateCreateInfo()
+			.setDepthTestEnable(vk::True)
+			.setDepthWriteEnable(vk::False)
+			.setDepthCompareOp(vk::CompareOp::eLess)
+			.setDepthBoundsTestEnable(vk::False)
+			.setStencilTestEnable(vk::False);
+
+		vk::PipelineMultisampleStateCreateInfo multisample = vk::PipelineMultisampleStateCreateInfo()
+			.setSampleShadingEnable(vk::False)
+			.setRasterizationSamples(vk::SampleCountFlagBits::e1);
+
+		// Alpha blending ON for smooth distance fade
+		vk::PipelineColorBlendAttachmentState blendAttachment = vk::PipelineColorBlendAttachmentState()
+			.setColorWriteMask(
+				vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+				vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
+			)
+			.setBlendEnable(vk::True)
+			.setSrcColorBlendFactor(vk::BlendFactor::eSrcAlpha)
+			.setDstColorBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
+			.setColorBlendOp(vk::BlendOp::eAdd)
+			.setSrcAlphaBlendFactor(vk::BlendFactor::eOne)
+			.setDstAlphaBlendFactor(vk::BlendFactor::eZero)
+			.setAlphaBlendOp(vk::BlendOp::eAdd);
+
+		vk::PipelineColorBlendStateCreateInfo colorBlend = vk::PipelineColorBlendStateCreateInfo()
+			.setLogicOpEnable(vk::False)
+			.setAttachments(blendAttachment);
+
+		// Push constant: view (64B) + proj (64B) + cameraPos (vec3 -> 12B) + gridSize (4B) = 144B (or keep within 128B using vec4!)
+		// Better: pack cameraPos.xyz + gridSize into a single vec4 (16B): 64 + 64 + 16 = 144B.
+		// Even safer: use mat4 viewProj (64B) + vec4 camPosAndSize (16B) = 80B (fits inside 128B Vulkan minimum!).
+		vk::PushConstantRange pcRange = vk::PushConstantRange()
+			.setStageFlags(vk::ShaderStageFlagBits::eVertex)
+			.setOffset(0)
+			.setSize(sizeof(glm::mat4) + sizeof(glm::vec4));
+
+		vk::PipelineLayoutCreateInfo layoutInfo = vk::PipelineLayoutCreateInfo()
+			.setPushConstantRanges(pcRange);
+
+		gridPipelineLayout = vk::raii::PipelineLayout(ld, layoutInfo);
+
+		vk::PipelineRenderingCreateInfo renderingInfo = vk::PipelineRenderingCreateInfo()
+			.setColorAttachmentFormats(surfaceFormat)
+			.setDepthAttachmentFormat(depthFormat);
+
+		vk::GraphicsPipelineCreateInfo pipeInfo = vk::GraphicsPipelineCreateInfo()
+			.setPNext(&renderingInfo)
+			.setStages(stages)
+			.setPVertexInputState(&vertexInput)
+			.setPInputAssemblyState(&inputAssembly)
+			.setPViewportState(&viewportState)
+			.setPRasterizationState(&rasterizer)
+			.setPDepthStencilState(&depthStencil)
+			.setPMultisampleState(&multisample)
+			.setPColorBlendState(&colorBlend)
+			.setPDynamicState(&dynamicState)
+			.setLayout(*gridPipelineLayout);
+
+		gridPipeline = vk::raii::Pipeline(ld, nullptr, pipeInfo);
 	}
 
 	std::vector<char> Pipeline::readFile(const std::string& fileName)
