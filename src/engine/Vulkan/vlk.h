@@ -27,6 +27,9 @@
 #include "../Time.h"
 #include "vma.h"
 
+// PBR
+#include "../Renderer/PBR/Material.h"
+
 namespace VKRENDERER
 {
 	struct alignas(16) SceneUBO
@@ -75,6 +78,14 @@ namespace VKRENDERER
 		Mesh mesh;
 		Model model;
 		UI ui;
+
+		// PBR stuff
+		Texture fallbackWhiteTex;
+		Texture fallbackNormalTex;
+
+		VkBuffer materialBuffer = VK_NULL_HANDLE;
+		VmaAllocation materialAllocation = nullptr;
+
 
 		struct pushConstantData
 		{

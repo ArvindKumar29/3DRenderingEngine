@@ -36,7 +36,7 @@ namespace VKRENDERER
 		vk::ImageCreateInfo imageCreateInfo = vk::ImageCreateInfo()
 			.setImageType(vk::ImageType::e2D)
 			.setExtent(vk::Extent3D(width, height, 1))
-			.setFormat(vk::Format::eR8G8B8A8Srgb)
+			.setFormat(isSrgb ? vk::Format::eR8G8B8A8Srgb : vk::Format::eR8G8B8A8Unorm)
 			.setTiling(vk::ImageTiling::eOptimal)
 			.setUsage(vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled)
 			.setMipLevels(1)
@@ -50,7 +50,7 @@ namespace VKRENDERER
 		vk::ImageViewCreateInfo imageViewCreateInfo = vk::ImageViewCreateInfo()
 			.setViewType(vk::ImageViewType::e2D)
 			.setImage(image)
-			.setFormat(vk::Format::eR8G8B8A8Srgb)
+			.setFormat(isSrgb ? vk::Format::eR8G8B8A8Srgb : vk::Format::eR8G8B8A8Unorm)
 			.setSubresourceRange(vk::ImageSubresourceRange()
 				.setAspectMask(vk::ImageAspectFlagBits::eColor)
 				.setBaseMipLevel(0)
@@ -109,7 +109,7 @@ namespace VKRENDERER
 		vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
 	}
 
-	void Texture::loadFromMemory(const unsigned char* data, size_t size, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator)
+	void Texture::loadFromMemory(const unsigned char* data, size_t size, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator, bool isSrgb)
 	{
 		pixels = stbi_load_from_memory(
 			reinterpret_cast<const stbi_uc*>(data),
@@ -141,7 +141,7 @@ namespace VKRENDERER
 		vk::ImageCreateInfo imageCreateInfo = vk::ImageCreateInfo()
 			.setImageType(vk::ImageType::e2D)
 			.setExtent(vk::Extent3D(width, height, 1))
-			.setFormat(vk::Format::eR8G8B8A8Srgb)
+			.setFormat(isSrgb ? vk::Format::eR8G8B8A8Srgb : vk::Format::eR8G8B8A8Unorm)
 			.setTiling(vk::ImageTiling::eOptimal)
 			.setUsage(vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled)
 			.setMipLevels(1)
@@ -155,7 +155,7 @@ namespace VKRENDERER
 		vk::ImageViewCreateInfo imageViewCreateInfo = vk::ImageViewCreateInfo()
 			.setViewType(vk::ImageViewType::e2D)
 			.setImage(image)
-			.setFormat(vk::Format::eR8G8B8A8Srgb)
+			.setFormat(isSrgb ? vk::Format::eR8G8B8A8Srgb : vk::Format::eR8G8B8A8Unorm)
 			.setSubresourceRange(vk::ImageSubresourceRange()
 				.setAspectMask(vk::ImageAspectFlagBits::eColor)
 				.setBaseMipLevel(0)
@@ -209,5 +209,110 @@ namespace VKRENDERER
 		device.graphicsQueue.waitIdle();
 
 		vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
+	}
+
+	void Texture::loadFromRGBA8(const uint8_t* rgbaData, uint32_t width, uint32_t height, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator allocator, bool isSrgb)
+	{
+		imageSize = width * height * 4;
+		vk::Format imageFormat = isSrgb
+			? vk::Format::eR8G8B8A8Srgb
+			: vk::Format::eR8G8B8A8Unorm;
+
+		vk::BufferCreateInfo stagingBufInfo = vk::BufferCreateInfo()
+			.setSize(imageSize)
+			.setUsage(vk::BufferUsageFlagBits::eTransferSrc)
+			.setSharingMode(vk::SharingMode::eExclusive);
+
+		VmaAllocationCreateInfo stagingAllocInfo{};
+		stagingAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+		stagingAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+			VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+		VkBuffer stagingBuffer = VK_NULL_HANDLE;
+		VmaAllocation stagingAllocation = nullptr;
+		VmaAllocationInfo stagingAllocOut{};
+		vmaCreateBuffer(allocator, stagingBufInfo, &stagingAllocInfo, &stagingBuffer, &stagingAllocation, &stagingAllocOut);
+		memcpy(stagingAllocOut.pMappedData, rgbaData, imageSize);
+
+		vk::ImageCreateInfo imgInfo = vk::ImageCreateInfo()
+			.setImageType(vk::ImageType::e2D)
+			.setFormat(imageFormat)
+			.setExtent(vk::Extent3D(width, height, 1))
+			.setMipLevels(1)
+			.setArrayLayers(1)
+			.setSamples(vk::SampleCountFlagBits::e1)
+			.setTiling(vk::ImageTiling::eOptimal)
+			.setUsage(vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled)
+			.setSharingMode(vk::SharingMode::eExclusive)
+			.setInitialLayout(vk::ImageLayout::eUndefined);
+
+		VmaAllocationCreateInfo imgAllocInfo{};
+		imgAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+
+		VkImage rawImg = VK_NULL_HANDLE;
+		VmaAllocation rawAlloc = nullptr;
+		vmaCreateImage(allocator, imgInfo, &imgAllocInfo, &rawImg, &rawAlloc, nullptr);
+
+		image = rawImg;
+		allocation = rawAlloc;
+
+		vk::CommandBufferBeginInfo beginInfo = vk::CommandBufferBeginInfo()
+			.setFlags(vk::CommandBufferUsageFlagBits::eOneTimeSubmit);
+		cmdBuffer.begin(beginInfo);
+
+		window.transitionImageLayout(
+			cmdBuffer,
+			image,
+			vk::ImageLayout::eUndefined,
+			vk::ImageLayout::eTransferDstOptimal,
+			vk::AccessFlags2{},
+			vk::AccessFlagBits2::eTransferWrite,
+			vk::PipelineStageFlagBits2::eTopOfPipe,
+			vk::PipelineStageFlagBits2::eTransfer);
+
+		vk::BufferImageCopy region = vk::BufferImageCopy()
+			.setImageSubresource(vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1))
+			.setImageExtent(vk::Extent3D(width, height, 1));
+
+		cmdBuffer.copyBufferToImage(stagingBuffer, image, vk::ImageLayout::eTransferDstOptimal, region);
+
+		window.transitionImageLayout(
+			cmdBuffer,
+			image,
+			vk::ImageLayout::eTransferDstOptimal,
+			vk::ImageLayout::eShaderReadOnlyOptimal,
+			vk::AccessFlagBits2::eTransferWrite,
+			vk::AccessFlagBits2::eShaderRead,
+			vk::PipelineStageFlagBits2::eTransfer,
+			vk::PipelineStageFlagBits2::eFragmentShader);
+
+		cmdBuffer.end();
+
+		vk::SubmitInfo submitInfo = vk::SubmitInfo()
+			.setCommandBuffers(*cmdBuffer);
+		device.graphicsQueue.submit(submitInfo);
+		device.graphicsQueue.waitIdle();
+
+		vmaDestroyBuffer(allocator, stagingBuffer, stagingAllocation);
+
+		vk::ImageViewCreateInfo viewInfo = vk::ImageViewCreateInfo()
+			.setImage(image)
+			.setViewType(vk::ImageViewType::e2D)
+			.setFormat(imageFormat)
+			.setSubresourceRange(vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
+		imageView = vk::raii::ImageView(device.logicalDevice, viewInfo);
+
+		vk::SamplerCreateInfo samplerInfo = vk::SamplerCreateInfo()
+			.setMagFilter(vk::Filter::eLinear)
+			.setMinFilter(vk::Filter::eLinear)
+			.setAddressModeU(vk::SamplerAddressMode::eRepeat)
+			.setAddressModeV(vk::SamplerAddressMode::eRepeat)
+			.setAddressModeW(vk::SamplerAddressMode::eRepeat)
+			.setAnisotropyEnable(vk::False)
+			.setBorderColor(vk::BorderColor::eIntOpaqueBlack)
+			.setUnnormalizedCoordinates(vk::False)
+			.setCompareEnable(vk::False)
+			.setMipmapMode(vk::SamplerMipmapMode::eLinear);
+		sampler = device.logicalDevice.createSampler(samplerInfo);
 	}
 }

@@ -34,7 +34,7 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 * \[ ] Physically based shading (metallic-roughness)
 * \[ ] Image-based lighting
 * \[ ] Data-oriented scene graph and transform hierarchy
-* \[ ] Material system
+* \[x] Material system
 * \[ ] Thin Vulkan wrapper extracted from repeated patterns
 * \[ ] Shadow maps for directional lights
 * \[ ] HDR, tone mapping and bloom

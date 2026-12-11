@@ -61,6 +61,29 @@ namespace VKRENDERER
 			sceneUboMapped = nullptr;
 		}
 
+		if (materialBuffer != VK_NULL_HANDLE)
+		{
+			vmaDestroyBuffer(allocator, materialBuffer, materialAllocation);
+			materialBuffer = VK_NULL_HANDLE;
+			materialAllocation = nullptr;
+		}
+
+		fallbackWhiteTex.imageView = nullptr;
+		fallbackWhiteTex.sampler = nullptr;
+		if (fallbackWhiteTex.image != VK_NULL_HANDLE)
+		{
+			vmaDestroyImage(allocator, fallbackWhiteTex.image, fallbackWhiteTex.allocation);
+			fallbackWhiteTex.image = VK_NULL_HANDLE;
+		}
+
+		fallbackNormalTex.imageView = nullptr;
+		fallbackNormalTex.sampler = nullptr;
+		if (fallbackNormalTex.image != VK_NULL_HANDLE)
+		{
+			vmaDestroyImage(allocator, fallbackNormalTex.image, fallbackNormalTex.allocation);
+			fallbackNormalTex.image = VK_NULL_HANDLE;
+		}
+
 		if (allocator != nullptr) {
 			vmaDestroyAllocator(allocator);
 			allocator = nullptr;
@@ -214,12 +237,15 @@ namespace VKRENDERER
 
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
 
-		std::array<vk::DescriptorPoolSize, 2> poolSizes = {
+		std::array<vk::DescriptorPoolSize, 3> poolSizes = {
 			vk::DescriptorPoolSize()
 				.setType(vk::DescriptorType::eCombinedImageSampler)
 				.setDescriptorCount(MAX_BINDLESS_TEXTURES),
 			vk::DescriptorPoolSize()
 				.setType(vk::DescriptorType::eUniformBuffer)
+				.setDescriptorCount(1),
+			vk::DescriptorPoolSize()
+				.setType(vk::DescriptorType::eStorageBuffer)
 				.setDescriptorCount(1)
 		};
 
@@ -236,24 +262,30 @@ namespace VKRENDERER
 		auto descriptorSets = device.logicalDevice.allocateDescriptorSets(descriptorSetAllocateInfo);
 		descriptorSet = std::move(descriptorSets.front());
 
+		const uint8_t whitePixel[4] = { 255, 255, 255, 255 };
+		fallbackWhiteTex.loadFromRGBA8(whitePixel, 1, 1, device, *m_cmdBuffer, window, allocator, true);
+
+		const uint8_t flatNormalPixel[4] = { 128, 128, 255, 255 };
+		fallbackNormalTex.loadFromRGBA8(flatNormalPixel, 1, 1, device, *m_cmdBuffer, window, allocator, false);
+
 		std::vector<vk::DescriptorImageInfo> imageInfos;
-		if (!model.textures.empty())
+		imageInfos.reserve(2 + model.textures.size());
+
+		imageInfos.push_back(vk::DescriptorImageInfo()
+			.setSampler(*fallbackWhiteTex.sampler)
+			.setImageView(*fallbackWhiteTex.imageView)
+			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal));
+
+		imageInfos.push_back(vk::DescriptorImageInfo()
+			.setSampler(*fallbackNormalTex.sampler)
+			.setImageView(*fallbackNormalTex.imageView)
+			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal));
+
+		for (const auto& tex : model.textures)
 		{
-			imageInfos.reserve(model.textures.size());
-			for (const auto& tex : model.textures)
-			{
-				imageInfos.push_back(vk::DescriptorImageInfo()
-					.setSampler(*tex.sampler)
-					.setImageView(*tex.imageView)
-					.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal));
-			}
-		}
-		else
-		{
-			bool hasModelTex = (model.baseColorTexture.imageView != nullptr && model.baseColorTexture.sampler != nullptr);
 			imageInfos.push_back(vk::DescriptorImageInfo()
-				.setSampler(hasModelTex ? *model.baseColorTexture.sampler : *texture.sampler)
-				.setImageView(hasModelTex ? *model.baseColorTexture.imageView : *texture.imageView)
+				.setSampler(*tex.sampler)
+				.setImageView(*tex.imageView)
 				.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal));
 		}
 
@@ -292,8 +324,42 @@ namespace VKRENDERER
 			.setPBufferInfo(&bufferInfo)
 			.setDescriptorType(vk::DescriptorType::eUniformBuffer);
 
-		// Purani single updateDescriptorSets line ki jagah ye 2 lines:
-		std::array<vk::WriteDescriptorSet, 2> writes = { writeSet, uboWriteSet };
+		std::vector<MaterialData> materials = model.materials;
+		if (materials.empty())
+		{
+			materials.push_back(MaterialData{});
+		}
+
+		VkDeviceSize matBufSize = sizeof(MaterialData) * materials.size();
+
+		VkBufferCreateInfo matBufInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+		matBufInfo.size = matBufSize;
+		matBufInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+		matBufInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+		VmaAllocationCreateInfo matAllocInfo{};
+		matAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+		matAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+			VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+		VmaAllocationInfo matAllocOut{};
+		vmaCreateBuffer(allocator, &matBufInfo, &matAllocInfo, &materialBuffer, &materialAllocation, &matAllocOut);
+		memcpy(matAllocOut.pMappedData, materials.data(), static_cast<size_t>(matBufSize));
+
+		vk::DescriptorBufferInfo matBufferInfo = vk::DescriptorBufferInfo()
+			.setBuffer(materialBuffer)
+			.setOffset(0)
+			.setRange(matBufSize);
+
+		vk::WriteDescriptorSet matWriteSet = vk::WriteDescriptorSet()
+			.setDstSet(*descriptorSet)
+			.setDstBinding(2)
+			.setDstArrayElement(0)
+			.setDescriptorCount(1)
+			.setPBufferInfo(&matBufferInfo)
+			.setDescriptorType(vk::DescriptorType::eStorageBuffer);
+
+		std::array<vk::WriteDescriptorSet, 3> writes = { writeSet, uboWriteSet, matWriteSet };
 		device.logicalDevice.updateDescriptorSets(writes, nullptr);
 
 	}

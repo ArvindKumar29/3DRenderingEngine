@@ -20,7 +20,10 @@ namespace VKRENDERER
 		~Texture();
 
 		void loadFromFile(const char* filePath, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator);
-		void loadFromMemory(const unsigned char* data, size_t size, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator);
+		void loadFromMemory(const unsigned char* data, size_t size, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator, bool isSrgb = true);
+		void loadFromRGBA8(const uint8_t* rgbaData, uint32_t width, uint32_t height, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator allocator, bool isSrgb);
+
+		bool isSrgb;
 
 		int width = 0, height = 0, channels = 0;
 		uint32_t imageSize = 0;                 

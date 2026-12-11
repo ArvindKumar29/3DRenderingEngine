@@ -8,6 +8,8 @@
 #include <fastgltf/glm_element_traits.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "PBR/Material.h"
+
 namespace VKRENDERER
 {
     struct Primitive {
@@ -16,6 +18,7 @@ namespace VKRENDERER
         int32_t  vertexOffset;
         glm::mat4 transform = glm::mat4(1.0f);
         uint32_t textureIndex = 0;
+        uint32_t materialIndex = 0;
     };
 
     struct RenderItem {
@@ -30,6 +33,7 @@ namespace VKRENDERER
         std::vector<Primitive> primitives;
         std::vector<RenderItem> renderItems;
         std::vector<Texture> textures;
+        std::vector<MaterialData> materials;
 
 
         Model() = default;
@@ -50,6 +54,7 @@ namespace VKRENDERER
         std::vector<uint32_t> allIndices;
         fastgltf::Parser parser;
         int textureIndex = -1;
+		uint32_t materialIndex = -1;
 
 
     public:

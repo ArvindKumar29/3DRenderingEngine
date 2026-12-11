@@ -10,13 +10,13 @@ layout(set = 0, binding = 1) uniform SceneUBO
 layout(push_constant) uniform PC
 {
     mat4 model;
-    uint texIndex;
+    uint materialIndex;
 } pc;
 
 layout (location = 0) out vec3 fragColor;
 layout (location = 1) out vec2 fragTexCoord;
 layout (location = 2) out vec3 fragNormal;
-layout (location = 3) flat out uint fragTexIndex;
+layout (location = 3) flat out uint fragMaterialIndex;
 
 layout (location = 0) in vec3 inPosition;
 layout (location = 1) in vec3 inColor;
@@ -29,5 +29,5 @@ void main()
     fragColor = inColor;
     fragTexCoord = inTexCoord;
     fragNormal = mat3(transpose(inverse(pc.model))) * inNormal;
-    fragTexIndex = pc.texIndex;
+    fragMaterialIndex = pc.materialIndex;
 }

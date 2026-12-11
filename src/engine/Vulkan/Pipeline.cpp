@@ -50,6 +50,7 @@ namespace VKRENDERER
 		// Bindless Descriptor set layout for textures (binding = 0) + SceneUBO (binding = 1)
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
 
+		// Binding = 0 for bindless textures
 		vk::DescriptorSetLayoutBinding texBinding{};
 		texBinding.binding = 0;
 		texBinding.descriptorType = vk::DescriptorType::eCombinedImageSampler;
@@ -64,9 +65,17 @@ namespace VKRENDERER
 		uboBinding.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 		uboBinding.pImmutableSamplers = nullptr;
 
-		std::array<vk::DescriptorSetLayoutBinding, 2> bindings = { texBinding, uboBinding };
-		std::array<vk::DescriptorBindingFlags, 2> bindingFlags = {
+		vk::DescriptorSetLayoutBinding matBinding{};
+		matBinding.binding = 2;
+		matBinding.descriptorType = vk::DescriptorType::eStorageBuffer;
+		matBinding.descriptorCount = 1;
+		matBinding.stageFlags = vk::ShaderStageFlagBits::eFragment;
+		matBinding.pImmutableSamplers = nullptr;
+
+		std::array<vk::DescriptorSetLayoutBinding, 3> bindings = { texBinding, uboBinding, matBinding };
+		std::array<vk::DescriptorBindingFlags, 3> bindingFlags = {
 			vk::DescriptorBindingFlagBits::ePartiallyBound,
+			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{}
 		};
 

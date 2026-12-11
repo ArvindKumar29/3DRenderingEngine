@@ -76,20 +76,15 @@ namespace VKRENDERER
 			nullptr                          // Dynamic offsets (humare paas nahi hain)
 		);
 
-		// Setting up push constants (matching vertex shader PC layout: model=0, view=64, proj=128)
-		cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &modelMat);
-		cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, sizeof(glm::mat4), sizeof(glm::mat4), &view);
-		cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, sizeof(glm::mat4) * 2, sizeof(glm::mat4), &proj);
-
 		int i = 0;
 		for (const auto& item : model.renderItems)
 		{
 			const auto& prim = model.primitives[item.primitiveIndex];
 			glm::mat4 finalModel = modelMat * item.transform;
-			uint32_t texIdx = prim.textureIndex;
+			uint32_t matIndex = prim.materialIndex;
 
 			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &finalModel);
-			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, sizeof(glm::mat4), sizeof(uint32_t), &texIdx);
+			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, sizeof(glm::mat4), sizeof(uint32_t), &matIndex);
 			cmdBuffer.drawIndexed(prim.indexCount, 1, prim.firstIndex, prim.vertexOffset, 0);
 		}
 
