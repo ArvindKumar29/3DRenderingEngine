@@ -22,6 +22,7 @@ namespace VKRENDERER
 		void loadFromFile(const char* filePath, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator);
 		void loadFromMemory(const unsigned char* data, size_t size, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator& allocator, bool isSrgb = true);
 		void loadFromRGBA8(const uint8_t* rgbaData, uint32_t width, uint32_t height, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator allocator, bool isSrgb);
+		void loadHDRFromFile(const char* filePath, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator allocator);
 
 		bool isSrgb;
 

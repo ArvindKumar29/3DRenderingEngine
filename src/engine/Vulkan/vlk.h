@@ -29,6 +29,7 @@
 
 // PBR
 #include "../Renderer/PBR/Material.h"
+#include "../Renderer/PBR/IBL.h"
 
 namespace VKRENDERER
 {
@@ -85,6 +86,8 @@ namespace VKRENDERER
 
 		VkBuffer materialBuffer = VK_NULL_HANDLE;
 		VmaAllocation materialAllocation = nullptr;
+
+		IBL m_ibl;
 
 
 		struct pushConstantData

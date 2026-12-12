@@ -10,8 +10,25 @@ namespace VKRENDERER
 	vlk::~vlk()
 	{
 		ZoneScoped;
-		device.logicalDevice.waitIdle();
+		if (*device.logicalDevice != VK_NULL_HANDLE)
+		{
+			device.logicalDevice.waitIdle();
+		}
 
+		// 1. Destroy Tracy GPU context before destroying command buffers / allocator / device
+		if (tracyContext != nullptr)
+		{
+			TracyVkDestroy(tracyContext);
+			tracyContext = nullptr;
+		}
+
+		// 2. Shutdown ImGui before destroying descriptor pools / VMA allocator / device
+		ImGui_ImplVulkan_Shutdown();
+		ImGui_ImplGlfw_Shutdown();
+		ImGui::DestroyContext();
+		ui.pool = nullptr;
+
+		// 3. Destroy model, textures, buffers, and IBL resources before VMA allocator
 		model.destroy(allocator);
 
 		for (auto& tex : model.textures)
@@ -22,35 +39,45 @@ namespace VKRENDERER
 			{
 				vmaDestroyImage(allocator, tex.image, tex.allocation);
 				tex.image = VK_NULL_HANDLE;
+				tex.allocation = nullptr;
 			}
 		}
 		model.textures.clear();
 
 		model.baseColorTexture.imageView = nullptr;
 		model.baseColorTexture.sampler = nullptr;
-
 		if (model.baseColorTexture.image != VK_NULL_HANDLE)
+		{
 			vmaDestroyImage(allocator, model.baseColorTexture.image, model.baseColorTexture.allocation);
-		//model.destroy(allocator);
-
-		descriptorSet = nullptr;
-		descriptorPool = nullptr;
+			model.baseColorTexture.image = VK_NULL_HANDLE;
+			model.baseColorTexture.allocation = nullptr;
+		}
 
 		texture.imageView = nullptr;
 		texture.sampler = nullptr;
-		if (texture.image != VK_NULL_HANDLE) {
+		if (texture.image != VK_NULL_HANDLE)
+		{
 			vmaDestroyImage(allocator, texture.image, texture.allocation);
 			texture.image = VK_NULL_HANDLE;
+			texture.allocation = nullptr;
 		}
 
-		if (window.depthImage != VK_NULL_HANDLE) {
-			vmaDestroyImage(allocator, window.depthImage, window.depthImageAllocation);
-			window.depthImage = VK_NULL_HANDLE;
+		fallbackWhiteTex.imageView = nullptr;
+		fallbackWhiteTex.sampler = nullptr;
+		if (fallbackWhiteTex.image != VK_NULL_HANDLE)
+		{
+			vmaDestroyImage(allocator, fallbackWhiteTex.image, fallbackWhiteTex.allocation);
+			fallbackWhiteTex.image = VK_NULL_HANDLE;
+			fallbackWhiteTex.allocation = nullptr;
 		}
 
-		if (tracyContext != nullptr) {
-			TracyVkDestroy(tracyContext);
-			tracyContext = nullptr;
+		fallbackNormalTex.imageView = nullptr;
+		fallbackNormalTex.sampler = nullptr;
+		if (fallbackNormalTex.image != VK_NULL_HANDLE)
+		{
+			vmaDestroyImage(allocator, fallbackNormalTex.image, fallbackNormalTex.allocation);
+			fallbackNormalTex.image = VK_NULL_HANDLE;
+			fallbackNormalTex.allocation = nullptr;
 		}
 
 		if (sceneUboBuffer != VK_NULL_HANDLE)
@@ -68,33 +95,28 @@ namespace VKRENDERER
 			materialAllocation = nullptr;
 		}
 
-		fallbackWhiteTex.imageView = nullptr;
-		fallbackWhiteTex.sampler = nullptr;
-		if (fallbackWhiteTex.image != VK_NULL_HANDLE)
+		if (window.depthImage != VK_NULL_HANDLE)
 		{
-			vmaDestroyImage(allocator, fallbackWhiteTex.image, fallbackWhiteTex.allocation);
-			fallbackWhiteTex.image = VK_NULL_HANDLE;
+			vmaDestroyImage(allocator, window.depthImage, window.depthImageAllocation);
+			window.depthImage = VK_NULL_HANDLE;
+			window.depthImageAllocation = nullptr;
 		}
 
-		fallbackNormalTex.imageView = nullptr;
-		fallbackNormalTex.sampler = nullptr;
-		if (fallbackNormalTex.image != VK_NULL_HANDLE)
-		{
-			vmaDestroyImage(allocator, fallbackNormalTex.image, fallbackNormalTex.allocation);
-			fallbackNormalTex.image = VK_NULL_HANDLE;
-		}
+		m_ibl.destroy(allocator);
 
-		if (allocator != nullptr) {
+		// 4. Destroy VMA allocator after all VMA images/buffers are freed
+		if (allocator != nullptr)
+		{
 			vmaDestroyAllocator(allocator);
 			allocator = nullptr;
 		}
-		ImGui_ImplVulkan_Shutdown();
-		ImGui_ImplGlfw_Shutdown();
-		ImGui::DestroyContext();
-		ui.pool = nullptr;
 
-		
+		// 5. Destroy Vulkan RAII handles (descriptors, command pool/buffers, pipelines, swapchain, views)
+		descriptorSet = nullptr;
+		descriptorPool = nullptr;
 
+		m_cmdBuffer = nullptr;
+		m_cmdPool = nullptr;
 		cmdPool.cmdBuffer = nullptr;
 		cmdPool.cmdPool = nullptr;
 
@@ -102,6 +124,7 @@ namespace VKRENDERER
 		pipeline.renderFinishedSemaphore = nullptr;
 		pipeline.renderFence = nullptr;
 
+		m_GraphicsPipeline = nullptr;
 		pipeline.graphicsPipeline = nullptr;
 		pipeline.graphicsPipeLineLayout = nullptr;
 		pipeline.gridPipeline = nullptr;
@@ -109,29 +132,27 @@ namespace VKRENDERER
 		pipeline.descriptorSetLayout = nullptr;
 
 		window.swapChainImageViews.clear();
+		m_SwapChain = nullptr;
 		window.swapChain = nullptr;
 
 		window.depthImageView = nullptr;
 		window.depthSampleView = nullptr;
-		window.depthImage = nullptr;
 		window.depthImageMemory = nullptr;
-
 		depthSampler = nullptr;
+		imageSampler = nullptr;
 
-		//vb.buffer = nullptr;
-		//vb.bufferMemory = nullptr;
-		//ib.buffer = nullptr;
-		//ib.bufferMemory = nullptr;
-
+		// 6. Destroy device, surface, and instance
 		device.graphicsQueue = nullptr;
 		device.logicalDevice = nullptr;
 		device.physicalDevice = nullptr;
 		pd = nullptr;
 
+		m_Surface = nullptr;
 		window.surface = nullptr;
 
 		vulkanInstance.instance = nullptr;
 
+		// 7. Destroy GLFW window and terminate GLFW last
 		if (m_window)
 		{
 			glfwDestroyWindow(m_window);
@@ -217,7 +238,7 @@ namespace VKRENDERER
 		);
 
 		// Model loading
-		model = std::move(mesh.loadFromFile("assets/ABeautifulGame.glb", device, *m_cmdBuffer, window, allocator));
+		model = std::move(mesh.loadFromFile("assets/GLB/ABeautifulGame.glb", device, *m_cmdBuffer, window, allocator));
 
 		vk::SamplerCreateInfo samplerInfo = vk::SamplerCreateInfo()
 			.setMagFilter(vk::Filter::eNearest) 
@@ -228,12 +249,14 @@ namespace VKRENDERER
 			.setBorderColor(vk::BorderColor::eFloatOpaqueWhite);
 		depthSampler = vk::raii::Sampler(device.logicalDevice, samplerInfo);
 
-		pipeline.createSyncObjects(device.logicalDevice);
+		pipeline.createSyncObjects(device.logicalDevice); 
 		ui.init(window, device, vulkanInstance.instance);
 
 		depthTextureID = ImGui_ImplVulkan_AddTexture(*depthSampler, *window.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-		texture.loadFromFile("assets/image.png", device, cmdPool.cmdBuffer, window, allocator);
+		// Loading IBL from HDR file
+		m_ibl.initFromEquirectangular("assets/HDR/shanghai_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
+		m_ibl.initSkybox(device, allocator, window.swapChainSurfaceFormat.format, vk::Format::eUndefined, "shaders/cubemap.vert.spv", "shaders/skybox.frag.spv");
 
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
 
@@ -467,6 +490,36 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
 				vk::ImageAspectFlagBits::eDepth);
 
+			// Rednering Skybox
+			vk::RenderingAttachmentInfo skyColorAttachment = vk::RenderingAttachmentInfo()
+				.setImageView(*window.swapChainImageViews[imageIndex])
+				.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
+				.setLoadOp(vk::AttachmentLoadOp::eLoad)
+				.setStoreOp(vk::AttachmentStoreOp::eStore);
+
+			vk::RenderingAttachmentInfo skyDepthAttachment = vk::RenderingAttachmentInfo()
+				.setImageView(window.depthImageView)
+				.setImageLayout(vk::ImageLayout::eDepthAttachmentOptimal)
+				.setLoadOp(vk::AttachmentLoadOp::eLoad)
+				.setStoreOp(vk::AttachmentStoreOp::eStore);
+
+			vk::RenderingInfo skyRenderingInfo = vk::RenderingInfo()
+				.setRenderArea(vk::Rect2D(vk::Offset2D(0, 0), window.swapChainExtent))
+				.setLayerCount(1)
+				.setColorAttachments(skyColorAttachment);
+
+			cmdPool.cmdBuffer.beginRendering(skyRenderingInfo);
+			vk::Viewport skyViewport(0.0f, 0.0f,
+				static_cast<float>(window.swapChainExtent.width),
+				static_cast<float>(window.swapChainExtent.height),
+				0.0f, 1.0f);
+			vk::Rect2D skyScissor(vk::Offset2D(0, 0), window.swapChainExtent);
+			cmdPool.cmdBuffer.setViewport(0, skyViewport);
+			cmdPool.cmdBuffer.setScissor(0, skyScissor);
+			m_ibl.renderSkybox(cmdPool.cmdBuffer, camera.getViewMatrix(), camera.getProjectionMatrix());
+			cmdPool.cmdBuffer.endRendering();
+
+
 			cmdPool.recordCommandBuffer(device.logicalDevice,
 				device.physicalDevice,
 				window.swapChainImageViews[imageIndex],
@@ -475,6 +528,7 @@ namespace VKRENDERER
 				pipeline,
 				model, descriptorSet, camera.getViewMatrix(),
 				camera.getProjectionMatrix(), modelMatrix, camera);
+
 
 			window.transitionImageLayout(cmdPool.cmdBuffer, static_cast<vk::Image>(window.depthImage),
 				vk::ImageLayout::eDepthAttachmentOptimal,

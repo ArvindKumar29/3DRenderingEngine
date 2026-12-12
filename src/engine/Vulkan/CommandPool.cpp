@@ -37,7 +37,7 @@ namespace VKRENDERER
 		vk::RenderingAttachmentInfo colorAttachment = vk::RenderingAttachmentInfo()
 			.setImageView(imageView)
 			.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
-			.setLoadOp(vk::AttachmentLoadOp::eClear)
+			.setLoadOp(vk::AttachmentLoadOp::eLoad)
 			.setStoreOp(vk::AttachmentStoreOp::eStore)
 			.setClearValue(clearColor);
 
@@ -76,7 +76,7 @@ namespace VKRENDERER
 			nullptr                          // Dynamic offsets (humare paas nahi hain)
 		);
 
-		int i = 0;
+		spdlog::info("RenderItems count: {}", model.renderItems.size());
 		for (const auto& item : model.renderItems)
 		{
 			const auto& prim = model.primitives[item.primitiveIndex];

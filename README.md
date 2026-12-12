@@ -1,29 +1,31 @@
 # 3D Rendering Engine
 
-A real-time 3D renderer written from scratch in C++20 and Vulkan 1.3/1.4 (`vulkan\\\_raii.hpp`). I am building it to learn graphics and engine programming properly, and to document the process in public.
+A real-time 3D renderer written from scratch in C++20 and Vulkan 1.3/1.4 (`vulkan\\\\\\\_raii.hpp`). I am building it to learn graphics and engine programming properly, and to document the process in public.
 
 <p align="center">
   <img src="Results/First%20Triangle.png" alt="First Triangle Rendered in Vulkan 1.3" width="45%" />
-  &nbsp;&nbsp;
-  <img src="Results/Rectangle%20rendered%20using%20vertex%20input%20data.png" alt="Rectangle Rendered Using Vertex \\\& Index Buffers" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
+  <img src="Results/Rectangle%20rendered%20using%20vertex%20input%20data.png" alt="Rectangle Rendered Using Vertex \\\\\\\& Index Buffers" width="45%" />
+  \&nbsp;\&nbsp;
   <img src="Results/Camera%20and%20UI.png" alt="Camera and UI" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
   <img src="Results/Cube%20depth%20Testing.png" alt="Cube Depth Testing" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
   <img src="Results/ImGui%20Debugging%20%20Textures.png" alt="Dear ImGui Depth Texture Debugging" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
   <img src="Results/Tracy%20CPU%20profiling.png" alt="Tracy CPU Profiling" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
   <img src="Results/Tracy%20GPU%20profiling.png" alt="Tracy GPU Profiling" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
   <img src="Results/Damaged%20Helmet%20model%20loading%20with%20textures.png" alt="Damaged Helmet Model Loading with Textures" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
   <img src="Results/Duck%20model%20loading%20with%20textures.png" alt="Duck Model Loading with Textures" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
   <img src="Results/Descriptor%20Indexing%20Chess%20Game.png" alt="Descriptor Indexing Bindless Textures - ABeautifulGame.glb" width="45%" />
-  &nbsp;&nbsp;
+  \&nbsp;\&nbsp;
   <img src="Results/Infinite%20grid.png" alt="Infinite Grid with Scene UBO" width="45%" />
+  \&nbsp;\&nbsp;
+  <img src="Results/Skybox%20environment%20rendering.png" alt="Infinite Grid with Scene UBO" width="45%" />
 </p>
 <p align="center"><i>To see more rendered results and progress screenshots, check out the <a href="Results/">Results</a> folder.</i></p>
 
@@ -43,7 +45,7 @@ A real-time 3D renderer written from scratch in C++20 and Vulkan 1.3/1.4 (`vulka
 |Custom Vertex \& Index Buffers (Unified VMA Buffers)|Done|
 |Input, Free Camera, Depth Buffering \& Dear ImGui|Done|
 |GPU Memory Allocation with VMA|Done|
-|Textures with `stb\\\_image` (`sRGB`/`UNORM` \& 1×1 Fallbacks)|Done|
+|Textures with `stb\\\\\\\_image` (`sRGB`/`UNORM` \& 1×1 Fallbacks)|Done|
 |glTF Static Meshes (`fastgltf`, Recursive Transforms \& Instancing)|Done|
 |Descriptor Indexing (128-Slot Bindless Texture Array)|Done|
 |CPU \& GPU Profiling Zones with Tracy|Done|
@@ -86,7 +88,7 @@ Installed automatically by vcpkg from `vcpkg.json`:
 |VulkanMemoryAllocator|GPU buffer and image memory allocation|
 |GLM|Vector and matrix math|
 |spdlog|Structured logging|
-|stb (`stb\\\_image`)|File and in-memory `.glb` texture decoding|
+|stb (`stb\\\\\\\_image`)|File and in-memory `.glb` texture decoding|
 |fastgltf|Binary `.glb` and JSON `.gltf` scene parsing|
 |Dear ImGui|Real-time debug UI and depth buffer preview|
 |Tracy|CPU and GPU (`TracyVkContext`) profiling zones|
@@ -103,16 +105,16 @@ Windows 10 or 11 (x64) only for now.
 
 * Visual Studio 2022 / 2026 with the "Desktop development with C++" workload
 * CMake 3.21 or newer
-* Vulkan SDK 1.3 or newer (sets the `VULKAN\\\_SDK` environment variable)
-* Git, and vcpkg with the `VCPKG\\\_ROOT` environment variable set
+* Vulkan SDK 1.3 or newer (sets the `VULKAN\\\\\\\_SDK` environment variable)
+* Git, and vcpkg with the `VCPKG\\\\\\\_ROOT` environment variable set
 * A GPU and driver with Vulkan 1.3+ support (including Vulkan 1.2 Descriptor Indexing)
 
 **One-time vcpkg setup**
 
 ```powershell
-git clone https://github.com/microsoft/vcpkg.git D:\\\\dev\\\\vcpkg
-D:\\\\dev\\\\vcpkg\\\\bootstrap-vcpkg.bat -disableMetrics
-setx VCPKG\\\_ROOT "D:\\\\dev\\\\vcpkg"
+git clone https://github.com/microsoft/vcpkg.git D:\\\\\\\\dev\\\\\\\\vcpkg
+D:\\\\\\\\dev\\\\\\\\vcpkg\\\\\\\\bootstrap-vcpkg.bat -disableMetrics
+setx VCPKG\\\\\\\_ROOT "D:\\\\\\\\dev\\\\\\\\vcpkg"
 ```
 
 Reopen the terminal after `setx`.
@@ -124,7 +126,7 @@ git clone https://github.com/ArvindKumar29/3DRenderingEngine.git
 cd RenderingEngine
 cmake --preset default
 cmake --build --preset debug
-.\\\\build\\\\bin\\\\Debug\\\\app.exe
+.\\\\\\\\build\\\\\\\\bin\\\\\\\\Debug\\\\\\\\app.exe
 ```
 
 The first configure takes several minutes while vcpkg builds the dependencies.
@@ -134,7 +136,7 @@ The first configure takes several minutes while vcpkg builds the dependencies.
 ```txt
 RenderingEngine/
   cmake/               Build helper scripts (automatic SPIR-V shader compilation)
-  src/engine/          Core engine library (Vulkan/ backend, Renderer/ \\\& Renderer/PBR/ systems, Shaders/)
+  src/engine/          Core engine library (Vulkan/ backend, Renderer/ \\\\\\\& Renderer/PBR/ systems, Shaders/)
   src/app/             Executable entry point (main.cpp)
   shaders/             Compiled SPIR-V binaries (.vert.spv, .frag.spv)
   assets/              glTF/GLB models and textures
