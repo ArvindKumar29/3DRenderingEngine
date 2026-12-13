@@ -31,10 +31,10 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 
 ## Foundation (January to February)
 
-* \[ ] Physically based shading (metallic-roughness)
-* \[ ] Image-based lighting
-* \[ ] Data-oriented scene graph and transform hierarchy
+* \[x] Physically based shading (metallic-roughness)
 * \[x] Material system
+* \[x] Image-based lighting
+* \[ ] Data-oriented scene graph and transform hierarchy
 * \[ ] Thin Vulkan wrapper extracted from repeated patterns
 * \[ ] Shadow maps for directional lights
 * \[ ] HDR, tone mapping and bloom

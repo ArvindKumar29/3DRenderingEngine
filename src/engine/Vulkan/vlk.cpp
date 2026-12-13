@@ -6,7 +6,7 @@ namespace VKRENDERER
 {
 	vlk::vlk()
 	{}
-	
+
 	vlk::~vlk()
 	{
 		ZoneScoped;
@@ -121,7 +121,7 @@ namespace VKRENDERER
 		cmdPool.cmdPool = nullptr;
 
 		pipeline.imageAvailableSemaphores = nullptr;
-		pipeline.renderFinishedSemaphore = nullptr;
+		pipeline.renderFinishedSemaphores.clear();
 		pipeline.renderFence = nullptr;
 
 		m_GraphicsPipeline = nullptr;
@@ -177,7 +177,7 @@ namespace VKRENDERER
 		window.initSurface(vulkanInstance.instance, m_window);
 		m_Surface = &window.surface;
 
-		// choosing appropriate physical device...
+		// Choosing appropriate physical device
 		device.getPhysicalDevice(vulkanInstance.instance, window.surface, deviceExtensions);
 		pd = device.physicalDevice;
 		vk::PhysicalDeviceProperties pdProperties = pd.getProperties();
@@ -189,12 +189,11 @@ namespace VKRENDERER
 			VK_VERSION_MINOR(pdProperties.apiVersion),
 			VK_VERSION_PATCH(pdProperties.apiVersion));
 
-		//spdlog::info("Creating Logical Device...");
 		device.createLogicalDevice(deviceExtensions);
 		window.createSwapChain(device.physicalDevice, device.logicalDevice);
 		m_SwapChain = &window.swapChain;
 
-		// Inititalizing VMA Allocator
+		// Initializing VMA Allocator
 		VmaVulkanFunctions vmaVulkanFunctions = {};
 		vmaVulkanFunctions.vkGetInstanceProcAddr =
 			reinterpret_cast<PFN_vkGetInstanceProcAddr>(vulkanInstance.instance.getProcAddr("vkGetInstanceProcAddr"));
@@ -225,8 +224,7 @@ namespace VKRENDERER
 		m_cmdBuffer = &cmdPool.cmdBuffer;
 		m_cmdPool = &cmdPool.cmdPool;
 
-
-		// volk inititialization and tracy initialization
+		// Tracy GPU initialization
 		tracyContext = TracyVkContext(
 			*vulkanInstance.instance,
 			*device.physicalDevice,
@@ -241,24 +239,27 @@ namespace VKRENDERER
 		model = std::move(mesh.loadFromFile("assets/GLB/ABeautifulGame.glb", device, *m_cmdBuffer, window, allocator));
 
 		vk::SamplerCreateInfo samplerInfo = vk::SamplerCreateInfo()
-			.setMagFilter(vk::Filter::eNearest) 
+			.setMagFilter(vk::Filter::eNearest)
 			.setMinFilter(vk::Filter::eNearest)
 			.setAddressModeU(vk::SamplerAddressMode::eClampToEdge)
 			.setAddressModeV(vk::SamplerAddressMode::eClampToEdge)
-			.setAddressModeW(vk::SamplerAddressMode::eClampToEdge) 
+			.setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
 			.setBorderColor(vk::BorderColor::eFloatOpaqueWhite);
 		depthSampler = vk::raii::Sampler(device.logicalDevice, samplerInfo);
 
-		pipeline.createSyncObjects(device.logicalDevice); 
+		pipeline.createSyncObjects(device.logicalDevice, static_cast<uint32_t>(window.swapChainImages.size()));
 		ui.init(window, device, vulkanInstance.instance);
 
 		depthTextureID = ImGui_ImplVulkan_AddTexture(*depthSampler, *window.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-		// Loading IBL from HDR file
+		// Loading IBL pipeline (Cubemap, Skybox, Irradiance, Prefilter, BRDF LUT)
 		m_ibl.initFromEquirectangular("assets/HDR/shanghai_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
 		m_ibl.initSkybox(device, allocator, window.swapChainSurfaceFormat.format, vk::Format::eUndefined, "shaders/cubemap.vert.spv", "shaders/skybox.frag.spv");
+		m_ibl.initIrradiance(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/irradiance.frag.spv", 32);
+		m_ibl.initPrefilter(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/prefilter.frag.spv", 128, 5);
+		m_ibl.initBrdfLut(device, *m_cmdBuffer, allocator, "shaders/fullscreen.vert.spv", "shaders/brdf_lut.frag.spv", 512);
 
-		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
+		constexpr uint32_t MAX_BINDLESS_TEXTURES = 512;
 
 		std::array<vk::DescriptorPoolSize, 3> poolSizes = {
 			vk::DescriptorPoolSize()
@@ -312,14 +313,16 @@ namespace VKRENDERER
 				.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal));
 		}
 
+		uint32_t boundTexCount = std::min(static_cast<uint32_t>(imageInfos.size()), MAX_BINDLESS_TEXTURES);
 		vk::WriteDescriptorSet writeSet = vk::WriteDescriptorSet()
 			.setDstSet(*descriptorSet)
 			.setDstBinding(0)
 			.setDstArrayElement(0)
-			.setDescriptorCount(static_cast<uint32_t>(imageInfos.size()))
+			.setDescriptorCount(boundTexCount)
 			.setPImageInfo(imageInfos.data())
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
 
+		// Scene UBO (binding = 1)
 		VkBufferCreateInfo uboInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
 		uboInfo.size = sizeof(SceneUBO);
 		uboInfo.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
@@ -347,6 +350,7 @@ namespace VKRENDERER
 			.setPBufferInfo(&bufferInfo)
 			.setDescriptorType(vk::DescriptorType::eUniformBuffer);
 
+		// Material SSBO (binding = 2)
 		std::vector<MaterialData> materials = model.materials;
 		if (materials.empty())
 		{
@@ -382,11 +386,53 @@ namespace VKRENDERER
 			.setPBufferInfo(&matBufferInfo)
 			.setDescriptorType(vk::DescriptorType::eStorageBuffer);
 
-		std::array<vk::WriteDescriptorSet, 3> writes = { writeSet, uboWriteSet, matWriteSet };
+		// Irradiance Cubemap (binding = 3)
+		vk::DescriptorImageInfo irrInfo = vk::DescriptorImageInfo()
+			.setSampler(**m_ibl.irradianceSampler)
+			.setImageView(**m_ibl.irradianceView)
+			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
+
+		vk::WriteDescriptorSet irrWriteSet = vk::WriteDescriptorSet()
+			.setDstSet(*descriptorSet)
+			.setDstBinding(3)
+			.setDstArrayElement(0)
+			.setDescriptorCount(1)
+			.setPImageInfo(&irrInfo)
+			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
+
+		// Prefilter Specular Cubemap (binding = 4)
+		vk::DescriptorImageInfo prefInfo = vk::DescriptorImageInfo()
+			.setSampler(**m_ibl.prefilterSampler)
+			.setImageView(**m_ibl.prefilterView)
+			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
+
+		vk::WriteDescriptorSet prefWriteSet = vk::WriteDescriptorSet()
+			.setDstSet(*descriptorSet)
+			.setDstBinding(4)
+			.setDstArrayElement(0)
+			.setDescriptorCount(1)
+			.setPImageInfo(&prefInfo)
+			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
+
+		// BRDF Integration LUT (binding = 5)
+		vk::DescriptorImageInfo brdfInfo = vk::DescriptorImageInfo()
+			.setSampler(**m_ibl.brdfLutSampler)
+			.setImageView(**m_ibl.brdfLutView)
+			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
+
+		vk::WriteDescriptorSet brdfWriteSet = vk::WriteDescriptorSet()
+			.setDstSet(*descriptorSet)
+			.setDstBinding(5)
+			.setDstArrayElement(0)
+			.setDescriptorCount(1)
+			.setPImageInfo(&brdfInfo)
+			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
+
+		std::array<vk::WriteDescriptorSet, 6> writes = {
+			writeSet, uboWriteSet, matWriteSet, irrWriteSet, prefWriteSet, brdfWriteSet
+		};
 		device.logicalDevice.updateDescriptorSets(writes, nullptr);
-
 	}
-
 
 	void vlk::run()
 	{
@@ -407,13 +453,13 @@ namespace VKRENDERER
 			glm::vec3 camRight = glm::normalize(glm::cross(camera.getFront(), WORLD_UP));
 
 			if (inputSystem.isKeyHeld(GLFW_KEY_W))
-				camPos += camera.getFront() * moveSpeed * dt; 
+				camPos += camera.getFront() * moveSpeed * dt;
 			if (inputSystem.isKeyHeld(GLFW_KEY_S))
-				camPos -= camera.getFront() * moveSpeed * dt; 
+				camPos -= camera.getFront() * moveSpeed * dt;
 			if (inputSystem.isKeyHeld(GLFW_KEY_A))
-				camPos -= camRight * moveSpeed * dt;     
+				camPos -= camRight * moveSpeed * dt;
 			if (inputSystem.isKeyHeld(GLFW_KEY_D))
-				camPos += camRight * moveSpeed * dt;     
+				camPos += camRight * moveSpeed * dt;
 			camera.setPosition(camPos);
 
 			if (!inputSystem.isKeyHeld(GLFW_KEY_LEFT_SHIFT))
@@ -442,7 +488,10 @@ namespace VKRENDERER
 			FrameMark;
 		}
 
-		device.logicalDevice.waitIdle();
+		if (*device.logicalDevice != VK_NULL_HANDLE)
+		{
+			device.logicalDevice.waitIdle();
+		}
 
 		window.swapChainImageViews.clear();
 		window.swapChain = nullptr;
@@ -453,7 +502,20 @@ namespace VKRENDERER
 		ZoneScoped;
 		device.logicalDevice.waitForFences(*pipeline.renderFence, vk::True, UINT64_MAX);
 
-		auto [result, imageIndex] = window.swapChain.acquireNextImage(UINT64_MAX, *pipeline.imageAvailableSemaphores, nullptr);
+		uint32_t imageIndex = 0;
+		try
+		{
+			auto [result, acquiredIndex] = window.swapChain.acquireNextImage(UINT64_MAX, *pipeline.imageAvailableSemaphores, nullptr);
+			if (result == vk::Result::eErrorOutOfDateKHR)
+			{
+				return;
+			}
+			imageIndex = acquiredIndex;
+		}
+		catch (const vk::OutOfDateKHRError&)
+		{
+			return;
+		}
 
 		device.logicalDevice.resetFences(*pipeline.renderFence);
 
@@ -470,7 +532,7 @@ namespace VKRENDERER
 			sceneData.cameraPos = glm::vec4(camera.getPosition(), 1.0f);
 			memcpy(sceneUboMapped, &sceneData, sizeof(SceneUBO));
 
-			// Transitioning image layout for swapchain image and depth image
+			// Transitioning swapchain image and depth image layouts
 			window.transitionImageLayout(cmdPool.cmdBuffer,
 				window.swapChainImages[imageIndex],
 				vk::ImageLayout::eUndefined,
@@ -490,16 +552,10 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
 				vk::ImageAspectFlagBits::eDepth);
 
-			// Rednering Skybox
+			// Rendering Skybox first (color cleared/loaded, then meshes + grid draw over it)
 			vk::RenderingAttachmentInfo skyColorAttachment = vk::RenderingAttachmentInfo()
 				.setImageView(*window.swapChainImageViews[imageIndex])
 				.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
-				.setLoadOp(vk::AttachmentLoadOp::eLoad)
-				.setStoreOp(vk::AttachmentStoreOp::eStore);
-
-			vk::RenderingAttachmentInfo skyDepthAttachment = vk::RenderingAttachmentInfo()
-				.setImageView(window.depthImageView)
-				.setImageLayout(vk::ImageLayout::eDepthAttachmentOptimal)
 				.setLoadOp(vk::AttachmentLoadOp::eLoad)
 				.setStoreOp(vk::AttachmentStoreOp::eStore);
 
@@ -519,7 +575,6 @@ namespace VKRENDERER
 			m_ibl.renderSkybox(cmdPool.cmdBuffer, camera.getViewMatrix(), camera.getProjectionMatrix());
 			cmdPool.cmdBuffer.endRendering();
 
-
 			cmdPool.recordCommandBuffer(device.logicalDevice,
 				device.physicalDevice,
 				window.swapChainImageViews[imageIndex],
@@ -528,7 +583,6 @@ namespace VKRENDERER
 				pipeline,
 				model, descriptorSet, camera.getViewMatrix(),
 				camera.getProjectionMatrix(), modelMatrix, camera);
-
 
 			window.transitionImageLayout(cmdPool.cmdBuffer, static_cast<vk::Image>(window.depthImage),
 				vk::ImageLayout::eDepthAttachmentOptimal,
@@ -552,7 +606,10 @@ namespace VKRENDERER
 				.setColorAttachments(uiColorAttachment);
 
 			cmdPool.cmdBuffer.beginRendering(uiRenderingInfo);
-			ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), *cmdPool.cmdBuffer);
+			if (ImDrawData* drawData = ImGui::GetDrawData(); drawData != nullptr && drawData->CmdListsCount > 0)
+			{
+				ImGui_ImplVulkan_RenderDrawData(drawData, *cmdPool.cmdBuffer);
+			}
 			cmdPool.cmdBuffer.endRendering();
 		}
 
@@ -573,13 +630,24 @@ namespace VKRENDERER
 			.setWaitSemaphores(*pipeline.imageAvailableSemaphores)
 			.setWaitDstStageMask(waitStages)
 			.setCommandBuffers(*cmdPool.cmdBuffer)
-			.setSignalSemaphores(*pipeline.renderFinishedSemaphore);
+			.setSignalSemaphores(*pipeline.renderFinishedSemaphores[imageIndex]);
 		device.graphicsQueue.submit(submitInfo, *pipeline.renderFence);
 
 		vk::PresentInfoKHR presentInfo = vk::PresentInfoKHR()
-			.setWaitSemaphores(*pipeline.renderFinishedSemaphore)
+			.setWaitSemaphores(*pipeline.renderFinishedSemaphores[imageIndex])
 			.setSwapchains(*window.swapChain)
 			.setImageIndices(imageIndex);
-		auto presentResult = device.graphicsQueue.presentKHR(presentInfo);
+		try
+		{
+			auto presentResult = device.graphicsQueue.presentKHR(presentInfo);
+			if (presentResult == vk::Result::eSuboptimalKHR)
+			{
+				device.logicalDevice.waitIdle();
+			}
+		}
+		catch (const vk::OutOfDateKHRError&)
+		{
+			device.logicalDevice.waitIdle();
+		}
 	}
 }

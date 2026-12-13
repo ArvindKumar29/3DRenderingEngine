@@ -26,7 +26,7 @@ namespace VKRENDERER
 		vk::raii::DescriptorPool pool = nullptr;
 
 		float sensitivity = 5.0f;
-		float moveSpeed = 5.0f;  
+		float moveSpeed = 5.0f;
 
 	private:
 		VkFormat colorAttachmentFormat = VK_FORMAT_UNDEFINED;

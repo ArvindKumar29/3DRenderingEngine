@@ -112,6 +112,5 @@ namespace VKRENDERER
 		VkBuffer sceneUboBuffer = VK_NULL_HANDLE;
 		VmaAllocation sceneUboAllocation = nullptr;
 		void* sceneUboMapped = nullptr;
-
 	};
 }

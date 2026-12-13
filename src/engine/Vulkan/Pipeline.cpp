@@ -47,8 +47,7 @@ namespace VKRENDERER
 			.setTopology(vk::PrimitiveTopology::eTriangleList)
 			.setPrimitiveRestartEnable(vk::False);
 
-		// Bindless Descriptor set layout for textures (binding = 0) + SceneUBO (binding = 1)
-		constexpr uint32_t MAX_BINDLESS_TEXTURES = 128;
+		constexpr uint32_t MAX_BINDLESS_TEXTURES = 512;
 
 		// Binding = 0 for bindless textures
 		vk::DescriptorSetLayoutBinding texBinding{};
@@ -58,6 +57,7 @@ namespace VKRENDERER
 		texBinding.stageFlags = vk::ShaderStageFlagBits::eFragment;
 		texBinding.pImmutableSamplers = nullptr;
 
+		// Binding = 1 for SceneUBO uniform buffer
 		vk::DescriptorSetLayoutBinding uboBinding{};
 		uboBinding.binding = 1;
 		uboBinding.descriptorType = vk::DescriptorType::eUniformBuffer;
@@ -65,6 +65,7 @@ namespace VKRENDERER
 		uboBinding.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 		uboBinding.pImmutableSamplers = nullptr;
 
+		// Binding = 2 for MaterialData storage buffer
 		vk::DescriptorSetLayoutBinding matBinding{};
 		matBinding.binding = 2;
 		matBinding.descriptorType = vk::DescriptorType::eStorageBuffer;
@@ -72,9 +73,35 @@ namespace VKRENDERER
 		matBinding.stageFlags = vk::ShaderStageFlagBits::eFragment;
 		matBinding.pImmutableSamplers = nullptr;
 
-		std::array<vk::DescriptorSetLayoutBinding, 3> bindings = { texBinding, uboBinding, matBinding };
-		std::array<vk::DescriptorBindingFlags, 3> bindingFlags = {
+		// Binding = 3: Irradiance Cubemap
+		vk::DescriptorSetLayoutBinding irrBinding = vk::DescriptorSetLayoutBinding()
+			.setBinding(3)
+			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
+			.setDescriptorCount(1)
+			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
+
+		// Binding = 4: Prefiltered Specular Cubemap
+		vk::DescriptorSetLayoutBinding prefBinding = vk::DescriptorSetLayoutBinding()
+			.setBinding(4)
+			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
+			.setDescriptorCount(1)
+			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
+
+		// Binding = 5: BRDF Integration LUT (2D)
+		vk::DescriptorSetLayoutBinding brdfBinding = vk::DescriptorSetLayoutBinding()
+			.setBinding(5)
+			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
+			.setDescriptorCount(1)
+			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
+
+		std::array<vk::DescriptorSetLayoutBinding, 6> bindings = {
+			texBinding, uboBinding, matBinding, irrBinding, prefBinding, brdfBinding
+		};
+		std::array<vk::DescriptorBindingFlags, 6> bindingFlags = {
 			vk::DescriptorBindingFlagBits::ePartiallyBound,
+			vk::DescriptorBindingFlags{},
+			vk::DescriptorBindingFlags{},
+			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{}
 		};
@@ -286,10 +313,17 @@ namespace VKRENDERER
 		return buffer;
 	}
 
-	void Pipeline::createSyncObjects(vk::raii::Device& ld)
+	void Pipeline::createSyncObjects(vk::raii::Device& ld, uint32_t swapchainImageCount)
 	{
 		imageAvailableSemaphores = vk::raii::Semaphore(ld, vk::SemaphoreCreateInfo());
-		renderFinishedSemaphore  = vk::raii::Semaphore(ld, vk::SemaphoreCreateInfo());
+
+		renderFinishedSemaphores.clear();
+		renderFinishedSemaphores.reserve(swapchainImageCount);
+		for (uint32_t i = 0; i < swapchainImageCount; ++i)
+		{
+			renderFinishedSemaphores.emplace_back(ld, vk::SemaphoreCreateInfo());
+		}
+
 		renderFence = vk::raii::Fence(ld,
 			vk::FenceCreateInfo()
 			.setFlags(vk::FenceCreateFlagBits::eSignaled));

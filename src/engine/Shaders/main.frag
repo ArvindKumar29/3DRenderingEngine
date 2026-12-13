@@ -2,6 +2,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
 const float PI = 3.14159265359;
+const float MAX_REFLECTION_LOD = 4.0; // matches 5 mip levels (0..4)
 
 struct MaterialData
 {
@@ -32,13 +33,17 @@ layout(set = 0, binding = 2) readonly buffer MaterialBuffer
     MaterialData materials[];
 } materialBuf;
 
-layout (location = 0) in vec3 fragColor;
-layout (location = 1) in vec2 fragTexCoord;
-layout (location = 2) in vec3 fragNormal;
-layout (location = 3) flat in uint fragMaterialIndex;
-layout (location = 4) in vec3 fragWorldPos;
+layout(set = 0, binding = 3) uniform samplerCube irradianceMap;
+layout(set = 0, binding = 4) uniform samplerCube prefilterMap;
+layout(set = 0, binding = 5) uniform sampler2D brdfLUT;
 
-layout (location = 0) out vec4 outColor;
+layout(location = 0) in vec3 fragColor;
+layout(location = 1) in vec2 fragTexCoord;
+layout(location = 2) in vec3 fragNormal;
+layout(location = 3) flat in uint fragMaterialIndex;
+layout(location = 4) in vec3 fragWorldPos;
+
+layout(location = 0) out vec4 outColor;
 
 float distributionGGX(vec3 N, vec3 H, float roughness)
 {
@@ -71,6 +76,11 @@ vec3 fresnelSchlick(float cosTheta, vec3 F0)
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness)
+{
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
 vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv, vec3 mapNormal, float scale)
 {
     vec3 dp1 = dFdx(pos);
@@ -96,7 +106,8 @@ void main()
     MaterialData mat = materialBuf.materials[fragMaterialIndex];
 
     vec4 baseSample = texture(texArray[nonuniformEXT(mat.albedoTexIndex)], fragTexCoord);
-    vec4 albedo = baseSample * mat.baseColorFactor;
+    vec3 albedo = baseSample.rgb * mat.baseColorFactor.rgb;
+    float alpha = baseSample.a * mat.baseColorFactor.a;
 
     vec4 mrSample = texture(texArray[nonuniformEXT(mat.mrTexIndex)], fragTexCoord);
     float metallic = clamp(mat.metallicFactor * mrSample.b, 0.0, 1.0);
@@ -110,27 +121,41 @@ void main()
     }
 
     vec3 V = normalize(scene.cameraPos.xyz - fragWorldPos);
+    float NdotV = max(dot(N, V), 0.0);
+// Direct directional light (Cook-Torrance BRDF)
     vec3 L = normalize(vec3(0.5, 1.0, 0.3));
     vec3 H = normalize(V + L);
 
-    vec3 F0 = mix(vec3(0.04), albedo.rgb, metallic);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
     float NDF = distributionGGX(N, H, roughness);
     float G = geometrySmith(N, V, L, roughness);
     vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
 
-    vec3 numerator = NDF * G * F;
-    float denominator = 4.0 * max(dot(N, V), 0.0) * max(dot(N, L), 0.0) + 0.0001;
-    vec3 specular = numerator / denominator;
-
-    vec3 kS = F;
-    vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
-
+    vec3 specularDirect = (NDF * G * F) / (4.0 * NdotV * max(dot(N, L), 0.0) + 0.0001);
+    vec3 kD_direct = (vec3(1.0) - F) * (1.0 - metallic);
     float NdotL = max(dot(N, L), 0.0);
-    vec3 radiance = vec3(3.0);
+    vec3 radiance = vec3(1.5);
+    vec3 Lo = (kD_direct * albedo / PI + specularDirect) * radiance * NdotL;
 
-    vec3 ambient = vec3(0.03) * albedo.rgb;
+    // Image-Based Lighting (Diffuse Irradiance + Prefiltered Specular + BRDF LUT)
+    vec3 F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+    vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metallic);
+
+    vec3 irradiance = texture(irradianceMap, N).rgb;
+    vec3 diffuseIBL = irradiance * albedo;
+
+    vec3 R = reflect(-V, N);
+    float lod = roughness * roughness * MAX_REFLECTION_LOD; // smoother perceptual roughness ramp
+    vec3 prefilteredColor = textureLod(prefilterMap, R, lod).rgb;
+    vec2 brdf = texture(brdfLUT, vec2(NdotV, roughness)).rg;
+    vec3 specularIBL = prefilteredColor * (F_ibl * brdf.x + brdf.y);
+
+    float ao = mix(1.0, mrSample.r, mat.aoStrength);
+    const float IBL_INTENSITY = 0.65;
+    vec3 ambientIBL = (kD_ibl * diffuseIBL + specularIBL) * ao * IBL_INTENSITY;
+
     vec3 emissive = texture(texArray[nonuniformEXT(mat.emissiveTexIndex)], fragTexCoord).rgb * mat.emissiveFactor;
 
-    vec3 Lo = (kD * albedo.rgb / PI + specular) * radiance * NdotL + ambient + emissive;
-    outColor = vec4(Lo, albedo.a);
+    vec3 color = Lo + ambientIBL + emissive;
+    outColor = vec4(color, alpha);
 }

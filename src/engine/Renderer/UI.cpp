@@ -90,6 +90,7 @@ namespace VKRENDERER
 		ImGui::Separator();
 		ImGui::SliderFloat("Camera Sensitivity", &sensitivity, 0.1f, 10.0f);
 		ImGui::SliderFloat("Camera Move Speed", &moveSpeed, 0.1f, 20.0f);
+		ImGui::Separator();
 		ImGui::End();
 		ImGui::Render();
 	}
