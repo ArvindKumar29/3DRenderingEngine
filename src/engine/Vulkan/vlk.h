@@ -30,14 +30,16 @@
 // PBR
 #include "../Renderer/PBR/Material.h"
 #include "../Renderer/PBR/IBL.h"
+#include "../Renderer/PBR/ShadowMap.h"
 
 namespace VKRENDERER
 {
 	struct alignas(16) SceneUBO
 	{
-		glm::mat4 view;       // 64 bytes (offset 0)
-		glm::mat4 proj;       // 64 bytes (offset 64)
-		glm::vec4 cameraPos;  // 16 bytes (offset 128) -> xyz = camera pos, w = padding
+		glm::mat4 view;				// 64 bytes (offset 0)
+		glm::mat4 proj;				// 64 bytes (offset 64)
+		glm::vec4 cameraPos;		// 16 bytes (offset 128) -> xyz = camera pos, w = padding
+		glm::mat4 lightSpaceMatrix; // 64 bytes (offset 144)
 	};
 
 	class vlk
@@ -88,6 +90,7 @@ namespace VKRENDERER
 		VmaAllocation materialAllocation = nullptr;
 
 		IBL m_ibl;
+		ShadowMap m_shadowMap;
 
 
 		struct pushConstantData

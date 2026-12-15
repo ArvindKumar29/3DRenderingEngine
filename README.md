@@ -9,13 +9,11 @@ A real-time 3D renderer written from scratch in C++20 and Vulkan 1.3/1.4 (`vulka
   &nbsp;&nbsp;
   <img src="Results/Damaged%20Helmet%20model%20loading%20with%20textures.png" alt="Damaged Helmet Model Loading with Textures" width="45%" />
   &nbsp;&nbsp;
-  <img src="Results/Duck%20model%20loading%20with%20textures.png" alt="Duck Model Loading with Textures" width="45%" />
-  &nbsp;&nbsp;
   <img src="Results/Infinite%20grid.png" alt="Infinite Grid with Scene UBO" width="45%" />
   &nbsp;&nbsp;
-  <img src="Results/Skybox%20environment%20rendering.png" alt="Infinite Grid with Scene UBO" width="45%" />
-  &nbsp;&nbsp;
   <img src="Results/IBL%20of%20Chess%20board%20with%20shanghai%20environment.png" alt="Infinite Grid with Scene UBO" width="45%" />
+ &nbsp;&nbsp;
+  <img src="Results/Shadow%20Map.png" alt="Shadow map of chess board from top down perspetive" width="45%" />
   </p>
 <p align="center"><i>To see more rendered results and progress screenshots, check out the <a href="Results/">Results</a> folder.</i></p>
 
@@ -52,8 +50,7 @@ Progress notes and debugging logs are in the [devlog](docs/devlog/) and [benchma
 Low-level Vulkan systems (`Instance`, `ValidationLayers`, `Window`, `Device`, `Pipeline`, and `CommandPool`) live in the `Vulkan/` backend module orchestrated by `vlk.h` / `vlk.cpp`, while asset ingestion (`Mesh`, `Texture`, `Buffers`, `Vertex`), `Renderer/PBR/` (`Material`, `IBL`), `Camera`, `Input`, and `UI` live in the `Renderer/` layer.
 
 <p align="center">
-  <!-- Replace this URL with your updated architecture diagram once uploaded -->
-  <img src="https://github.com/user-attachments/assets/44cdb0b9-90d5-4729-9620-7d6e79f978ab" alt="VKRENDERER Architecture Diagram" width="700" />
+  <img src="docs/media/Architecture%20Diagram.png" alt="VKRENDERER Architecture Diagram" width="700" />
 </p>
 
 ## Goals

@@ -103,6 +103,7 @@ namespace VKRENDERER
 		}
 
 		m_ibl.destroy(allocator);
+		m_shadowMap.destroy(allocator);
 
 		// 4. Destroy VMA allocator after all VMA images/buffers are freed
 		if (allocator != nullptr)
@@ -258,6 +259,7 @@ namespace VKRENDERER
 		m_ibl.initIrradiance(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/irradiance.frag.spv", 32);
 		m_ibl.initPrefilter(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/prefilter.frag.spv", 128, 5);
 		m_ibl.initBrdfLut(device, *m_cmdBuffer, allocator, "shaders/fullscreen.vert.spv", "shaders/brdf_lut.frag.spv", 512);
+		m_shadowMap.init(device, allocator, "shaders/shadow.vert.spv", 2048);
 
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 512;
 
@@ -427,9 +429,23 @@ namespace VKRENDERER
 			.setDescriptorCount(1)
 			.setPImageInfo(&brdfInfo)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
+		
+		// Shadow Map (binding = 6)
+		vk::DescriptorImageInfo shadowInfo = vk::DescriptorImageInfo()
+			.setSampler(**m_shadowMap.sampler)
+			.setImageView(**m_shadowMap.imageView)
+			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
 
-		std::array<vk::WriteDescriptorSet, 6> writes = {
-			writeSet, uboWriteSet, matWriteSet, irrWriteSet, prefWriteSet, brdfWriteSet
+		vk::WriteDescriptorSet shadowWriteSet = vk::WriteDescriptorSet()
+			.setDstSet(*descriptorSet)
+			.setDstBinding(6)
+			.setDstArrayElement(0)
+			.setDescriptorCount(1)
+			.setPImageInfo(&shadowInfo)
+			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
+
+		std::array<vk::WriteDescriptorSet, 7> writes = {
+			writeSet, uboWriteSet, matWriteSet, irrWriteSet, prefWriteSet, brdfWriteSet, shadowWriteSet
 		};
 		device.logicalDevice.updateDescriptorSets(writes, nullptr);
 	}
@@ -530,7 +546,38 @@ namespace VKRENDERER
 			sceneData.view = camera.getViewMatrix();
 			sceneData.proj = camera.getProjectionMatrix();
 			sceneData.cameraPos = glm::vec4(camera.getPosition(), 1.0f);
+
+			sceneData.lightSpaceMatrix = ShadowMap::computeLightSpaceMatrix(
+				glm::vec3(0.5f, 1.0f, 0.3f),
+				glm::vec3(0.0f),
+				25.0f,
+				1.0f,
+				100.0f);
 			memcpy(sceneUboMapped, &sceneData, sizeof(SceneUBO));
+
+			// Shadow Map Pass: transition depth image -> render shadow map -> transition to shader read
+			window.transitionImageLayout(cmdPool.cmdBuffer,
+				m_shadowMap.image,
+				vk::ImageLayout::eUndefined,
+				vk::ImageLayout::eDepthAttachmentOptimal,
+				vk::AccessFlags2(),
+				vk::AccessFlagBits2::eDepthStencilAttachmentWrite | vk::AccessFlagBits2::eDepthStencilAttachmentRead,
+				vk::PipelineStageFlagBits2::eTopOfPipe,
+				vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+				vk::ImageAspectFlagBits::eDepth);
+
+			m_shadowMap.render(cmdPool.cmdBuffer, model, modelMatrix, sceneData.lightSpaceMatrix);
+
+			window.transitionImageLayout(cmdPool.cmdBuffer,
+				m_shadowMap.image,
+				vk::ImageLayout::eDepthAttachmentOptimal,
+				vk::ImageLayout::eShaderReadOnlyOptimal,
+				vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+				vk::AccessFlagBits2::eShaderRead,
+				vk::PipelineStageFlagBits2::eLateFragmentTests,
+				vk::PipelineStageFlagBits2::eFragmentShader,
+				vk::ImageAspectFlagBits::eDepth);
+
 
 			// Transitioning swapchain image and depth image layouts
 			window.transitionImageLayout(cmdPool.cmdBuffer,

@@ -94,11 +94,19 @@ namespace VKRENDERER
 			.setDescriptorCount(1)
 			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
 
-		std::array<vk::DescriptorSetLayoutBinding, 6> bindings = {
-			texBinding, uboBinding, matBinding, irrBinding, prefBinding, brdfBinding
+		// Binding = 6: Shadow Map (Depth Texture)
+		vk::DescriptorSetLayoutBinding shadowBinding = vk::DescriptorSetLayoutBinding()
+			.setBinding(6)
+			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
+			.setDescriptorCount(1)
+			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
+
+		std::array<vk::DescriptorSetLayoutBinding, 7> bindings = {
+			texBinding, uboBinding, matBinding, irrBinding, prefBinding, brdfBinding, shadowBinding
 		};
-		std::array<vk::DescriptorBindingFlags, 6> bindingFlags = {
+		std::array<vk::DescriptorBindingFlags, 7> bindingFlags = {
 			vk::DescriptorBindingFlagBits::ePartiallyBound,
+			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{},

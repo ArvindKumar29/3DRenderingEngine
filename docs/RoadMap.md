@@ -34,10 +34,10 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 * \[x] Physically based shading (metallic-roughness)
 * \[x] Material system
 * \[x] Image-based lighting
+* \[x] Shadow maps for directional lights
+* \[ ] HDR, tone mapping and bloom
 * \[ ] Data-oriented scene graph and transform hierarchy
 * \[ ] Thin Vulkan wrapper extracted from repeated patterns
-* \[ ] Shadow maps for directional lights
-* \[ ] HDR, tone mapping and bloom
 * \[ ] MSAA
 
 ## Core (March to June)

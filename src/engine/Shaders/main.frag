@@ -26,6 +26,7 @@ layout(set = 0, binding = 1) uniform SceneUBO
     mat4 view;
     mat4 proj;
     vec4 cameraPos;
+    mat4 lightSpaceMatrix;
 } scene;
 
 layout(set = 0, binding = 2) readonly buffer MaterialBuffer
@@ -36,6 +37,7 @@ layout(set = 0, binding = 2) readonly buffer MaterialBuffer
 layout(set = 0, binding = 3) uniform samplerCube irradianceMap;
 layout(set = 0, binding = 4) uniform samplerCube prefilterMap;
 layout(set = 0, binding = 5) uniform sampler2D brdfLUT;
+layout(set = 0, binding = 6) uniform sampler2D shadowMap;
 
 layout(location = 0) in vec3 fragColor;
 layout(location = 1) in vec2 fragTexCoord;
@@ -101,6 +103,35 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv, vec3 mapNormal, float scale)
     return normalize(TBN * normalize(n));
 }
 
+float computeShadowPCF(vec4 lightSpacePos, vec3 N, vec3 L)
+{
+    vec3 projCoords = lightSpacePos.xyz / max(lightSpacePos.w, 0.0001);
+    projCoords.xy = projCoords.xy * 0.5 + 0.5;
+
+    // Outside shadow frustum is lit
+    if (projCoords.x < 0.0 || projCoords.x > 1.0 ||
+        projCoords.y < 0.0 || projCoords.y > 1.0 ||
+        projCoords.z > 1.0 || projCoords.z < 0.0)
+    {
+        return 1.0;
+    }
+
+    float bias = max(0.0004 * (1.0 - dot(N, L)), 0.00008);
+    vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
+    float shadow = 0.0;
+
+    for (int x = -1; x <= 1; ++x)
+    {
+        for (int y = -1; y <= 1; ++y)
+        {
+            float pcfDepth = texture(shadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
+            shadow += (projCoords.z - bias > pcfDepth) ? 0.0 : 1.0;
+        }
+    }
+
+    return shadow / 9.0;
+}
+
 void main()
 {
     MaterialData mat = materialBuf.materials[fragMaterialIndex];
@@ -122,7 +153,8 @@ void main()
 
     vec3 V = normalize(scene.cameraPos.xyz - fragWorldPos);
     float NdotV = max(dot(N, V), 0.0);
-// Direct directional light (Cook-Torrance BRDF)
+
+    // Direct directional light (Cook-Torrance BRDF)
     vec3 L = normalize(vec3(0.5, 1.0, 0.3));
     vec3 H = normalize(V + L);
 
@@ -156,6 +188,8 @@ void main()
 
     vec3 emissive = texture(texArray[nonuniformEXT(mat.emissiveTexIndex)], fragTexCoord).rgb * mat.emissiveFactor;
 
-    vec3 color = Lo + ambientIBL + emissive;
+    float shadow = computeShadowPCF(scene.lightSpaceMatrix * vec4(fragWorldPos, 1.0), N, L);
+    float shadowFactor = mix(0.25, 1.0, shadow);
+    vec3 color = (Lo + ambientIBL * shadowFactor) * shadowFactor + emissive;
     outColor = vec4(color, alpha);
 }
