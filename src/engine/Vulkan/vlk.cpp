@@ -104,6 +104,7 @@ namespace VKRENDERER
 
 		m_ibl.destroy(allocator);
 		m_shadowMap.destroy(allocator);
+		m_hdrTarget.destroy(allocator);
 
 		// 4. Destroy VMA allocator after all VMA images/buffers are freed
 		if (allocator != nullptr)
@@ -216,8 +217,8 @@ namespace VKRENDERER
 
 		window.createImageViews(device.logicalDevice);
 
-		pipeline.createGraphicsPipeline(device.logicalDevice, window.swapChainSurfaceFormat.format, window.depthFormat);
-		pipeline.createGridPipeline(device.logicalDevice, window.swapChainSurfaceFormat.format, window.depthFormat);
+		pipeline.createGraphicsPipeline(device.logicalDevice, HDRTarget::HDR_FORMAT, window.depthFormat);
+		pipeline.createGridPipeline(device.logicalDevice, HDRTarget::HDR_FORMAT, window.depthFormat);
 		m_GraphicsPipeline = &pipeline.graphicsPipeline;
 
 		cmdPool.createCommandPool(device.logicalDevice, device.graphicsQueueIndex);
@@ -253,13 +254,14 @@ namespace VKRENDERER
 
 		depthTextureID = ImGui_ImplVulkan_AddTexture(*depthSampler, *window.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-		// Loading IBL pipeline (Cubemap, Skybox, Irradiance, Prefilter, BRDF LUT)
-		m_ibl.initFromEquirectangular("assets/HDR/shanghai_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
-		m_ibl.initSkybox(device, allocator, window.swapChainSurfaceFormat.format, vk::Format::eUndefined, "shaders/cubemap.vert.spv", "shaders/skybox.frag.spv");
+		// Loading IBL pipeline (Cubemap, Skybox, Irradiance, Prefilter, BRDF LUT, Shadow Map, HDR Target)
+		m_ibl.initFromEquirectangular("assets/HDR/studio_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
+		m_ibl.initSkybox(device, allocator, HDRTarget::HDR_FORMAT, vk::Format::eUndefined, "shaders/cubemap.vert.spv", "shaders/skybox.frag.spv");
 		m_ibl.initIrradiance(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/irradiance.frag.spv", 32);
 		m_ibl.initPrefilter(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/prefilter.frag.spv", 128, 5);
 		m_ibl.initBrdfLut(device, *m_cmdBuffer, allocator, "shaders/fullscreen.vert.spv", "shaders/brdf_lut.frag.spv", 512);
 		m_shadowMap.init(device, allocator, "shaders/shadow.vert.spv", 2048);
+		m_hdrTarget.init(device, allocator, window.swapChainExtent, window.swapChainSurfaceFormat.format, "shaders/fullscreen.vert.spv", "shaders/tonemap.frag.spv");
 
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 512;
 
@@ -578,10 +580,9 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eFragmentShader,
 				vk::ImageAspectFlagBits::eDepth);
 
-
-			// Transitioning swapchain image and depth image layouts
+			// Transition offscreen HDR color image and depth image layouts
 			window.transitionImageLayout(cmdPool.cmdBuffer,
-				window.swapChainImages[imageIndex],
+				m_hdrTarget.colorImage,
 				vk::ImageLayout::eUndefined,
 				vk::ImageLayout::eColorAttachmentOptimal,
 				vk::AccessFlags2(),
@@ -599,12 +600,13 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
 				vk::ImageAspectFlagBits::eDepth);
 
-			// Rendering Skybox first (color cleared/loaded, then meshes + grid draw over it)
+			// Rendering Skybox into HDR target first
 			vk::RenderingAttachmentInfo skyColorAttachment = vk::RenderingAttachmentInfo()
-				.setImageView(*window.swapChainImageViews[imageIndex])
+				.setImageView(**m_hdrTarget.colorImageView)
 				.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
-				.setLoadOp(vk::AttachmentLoadOp::eLoad)
-				.setStoreOp(vk::AttachmentStoreOp::eStore);
+				.setLoadOp(vk::AttachmentLoadOp::eClear)
+				.setStoreOp(vk::AttachmentStoreOp::eStore)
+				.setClearValue(vk::ClearValue().setColor(vk::ClearColorValue(std::array<float, 4>{ 0.05f, 0.05f, 0.05f, 1.0f })));
 
 			vk::RenderingInfo skyRenderingInfo = vk::RenderingInfo()
 				.setRenderArea(vk::Rect2D(vk::Offset2D(0, 0), window.swapChainExtent))
@@ -622,9 +624,10 @@ namespace VKRENDERER
 			m_ibl.renderSkybox(cmdPool.cmdBuffer, camera.getViewMatrix(), camera.getProjectionMatrix());
 			cmdPool.cmdBuffer.endRendering();
 
+			// Render meshes + grid into HDR target
 			cmdPool.recordCommandBuffer(device.logicalDevice,
 				device.physicalDevice,
-				window.swapChainImageViews[imageIndex],
+				**m_hdrTarget.colorImageView,
 				window.depthImageView,
 				window.swapChainExtent,
 				pipeline,
@@ -640,7 +643,36 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eFragmentShader,
 				vk::ImageAspectFlagBits::eDepth);
 
-			// UI Rendering
+			// HDR image -> ShaderReadOnly for Tone Mapping pass
+			window.transitionImageLayout(cmdPool.cmdBuffer,
+				m_hdrTarget.colorImage,
+				vk::ImageLayout::eColorAttachmentOptimal,
+				vk::ImageLayout::eShaderReadOnlyOptimal,
+				vk::AccessFlagBits2::eColorAttachmentWrite,
+				vk::AccessFlagBits2::eShaderRead,
+				vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+				vk::PipelineStageFlagBits2::eFragmentShader,
+				vk::ImageAspectFlagBits::eColor);
+
+			// Swapchain image -> ColorAttachmentOptimal for Tone Map + UI
+			window.transitionImageLayout(cmdPool.cmdBuffer,
+				window.swapChainImages[imageIndex],
+				vk::ImageLayout::eUndefined,
+				vk::ImageLayout::eColorAttachmentOptimal,
+				vk::AccessFlags2(),
+				vk::AccessFlagBits2::eColorAttachmentWrite,
+				vk::PipelineStageFlagBits2::eTopOfPipe,
+				vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+				vk::ImageAspectFlagBits::eColor);
+
+			// ACES Tone Map onto swapchain image
+			m_hdrTarget.renderToneMap(
+				cmdPool.cmdBuffer,
+				*window.swapChainImageViews[imageIndex],
+				window.swapChainExtent,
+				1.0f);
+
+			// UI Rendering on top of tone-mapped swapchain image
 			vk::RenderingAttachmentInfo uiColorAttachment = vk::RenderingAttachmentInfo()
 				.setImageView(*window.swapChainImageViews[imageIndex])
 				.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)

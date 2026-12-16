@@ -31,6 +31,7 @@
 #include "../Renderer/PBR/Material.h"
 #include "../Renderer/PBR/IBL.h"
 #include "../Renderer/PBR/ShadowMap.h"
+#include "../Renderer/PBR/HDRTarget.h"
 
 namespace VKRENDERER
 {
@@ -91,6 +92,7 @@ namespace VKRENDERER
 
 		IBL m_ibl;
 		ShadowMap m_shadowMap;
+		HDRTarget m_hdrTarget;
 
 
 		struct pushConstantData
