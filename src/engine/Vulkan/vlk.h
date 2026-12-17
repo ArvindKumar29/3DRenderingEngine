@@ -32,6 +32,8 @@
 #include "../Renderer/PBR/IBL.h"
 #include "../Renderer/PBR/ShadowMap.h"
 #include "../Renderer/PBR/HDRTarget.h"
+#include "../Renderer/PBR/Bloom.h"
+#include "../Renderer/PBR/MSAA.h"
 
 namespace VKRENDERER
 {
@@ -93,7 +95,8 @@ namespace VKRENDERER
 		IBL m_ibl;
 		ShadowMap m_shadowMap;
 		HDRTarget m_hdrTarget;
-
+		Bloom m_bloom;
+		MSAA m_msaa;
 
 		struct pushConstantData
 		{

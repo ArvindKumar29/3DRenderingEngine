@@ -8,40 +8,47 @@
 
 namespace VKRENDERER
 {
-    class HDRTarget
-    {
-    public:
-        static constexpr vk::Format HDR_FORMAT = vk::Format::eR16G16B16A16Sfloat;
+	class HDRTarget
+	{
+	public:
+		static constexpr vk::Format HDR_FORMAT = vk::Format::eR16G16B16A16Sfloat;
 
-        VkImage colorImage = VK_NULL_HANDLE;
-        VmaAllocation colorAllocation = nullptr;
-        std::optional<vk::raii::ImageView> colorImageView;
-        std::optional<vk::raii::Sampler> sampler;
-        vk::Extent2D extent{ 1920, 1080 };
+		VkImage colorImage = VK_NULL_HANDLE;
+		VmaAllocation colorAllocation = nullptr;
+		std::optional<vk::raii::ImageView> colorImageView;
+		std::optional<vk::raii::Sampler> sampler;
+		vk::Extent2D extent{ 1920, 1080 };
 
-        void init(
-            Device& device,
-            VmaAllocator allocator,
-            vk::Extent2D targetExtent,
-            vk::Format swapchainFormat,
-            const std::string& fullscreenVertSpv,
-            const std::string& tonemapFragSpv);
+		void init(
+			Device& device,
+			VmaAllocator allocator,
+			vk::Extent2D targetExtent,
+			vk::Format swapchainFormat,
+			const std::string& fullscreenVertSpv,
+			const std::string& tonemapFragSpv);
 
-        void renderToneMap(
-            vk::raii::CommandBuffer& cmdBuffer,
-            vk::ImageView swapchainImageView,
-            vk::Extent2D swapchainExtent,
-            float exposure = 1.0f);
+		void bindBloomTexture(
+			Device& device,
+			vk::ImageView bloomImageView,
+			vk::Sampler bloomSampler);
 
-        void destroy(VmaAllocator allocator);
+		void renderToneMap(
+			vk::raii::CommandBuffer& cmdBuffer,
+			vk::ImageView swapchainImageView,
+			vk::Extent2D swapchainExtent,
+			float exposure = 1.0f,
+			float bloomStrength = 0.04f);
 
-    private:
-        std::optional<vk::raii::DescriptorPool> m_descPool;
-        std::optional<vk::raii::DescriptorSetLayout> m_descLayout;
-        std::optional<vk::raii::DescriptorSet> m_descSet;
-        std::optional<vk::raii::PipelineLayout> m_pipelineLayout;
-        std::optional<vk::raii::Pipeline> m_pipeline;
+		void destroy(VmaAllocator allocator);
 
-        static std::vector<char> readSpv(const std::string& path);
-    };
+	private:
+		std::optional<vk::raii::DescriptorPool> m_descPool;
+		std::optional<vk::raii::DescriptorSetLayout> m_descLayout;
+		std::optional<vk::raii::DescriptorSet> m_descSet;
+		std::optional<vk::raii::PipelineLayout> m_pipelineLayout;
+		std::optional<vk::raii::Pipeline> m_pipeline;
+		vk::DescriptorImageInfo m_bloomInfo{};
+
+		static std::vector<char> readSpv(const std::string& path);
+	};
 }

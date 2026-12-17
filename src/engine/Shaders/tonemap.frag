@@ -1,10 +1,12 @@
 #version 450
 
 layout(set = 0, binding = 0) uniform sampler2D hdrColorMap;
+layout(set = 0, binding = 1) uniform sampler2D bloomMap;
 
 layout(push_constant) uniform TonemapPC
 {
     float exposure;
+    float bloomStrength;
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -22,7 +24,9 @@ vec3 acesToneMap(vec3 x)
 
 void main()
 {
-    vec3 hdrColor = texture(hdrColorMap, inUV).rgb * pc.exposure;
-    vec3 mapped = acesToneMap(hdrColor);
+    vec3 hdrColor = texture(hdrColorMap, inUV).rgb;
+    vec3 bloomColor = texture(bloomMap, inUV).rgb;
+    vec3 combined = (hdrColor + bloomColor * pc.bloomStrength) * pc.exposure;
+    vec3 mapped = acesToneMap(combined);
     outColor = vec4(mapped, 1.0);
 }

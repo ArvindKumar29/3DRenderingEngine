@@ -19,32 +19,50 @@ namespace VKRENDERER
 
 	void CommandPool::creatCommandBuffer(vk::raii::Device& ld)
 	{
-		vk::CommandBufferAllocateInfo  allocInfo = vk::CommandBufferAllocateInfo()
+		vk::CommandBufferAllocateInfo allocInfo = vk::CommandBufferAllocateInfo()
 			.setCommandPool(cmdPool)
 			.setLevel(vk::CommandBufferLevel::ePrimary)
 			.setCommandBufferCount(1);
 		cmdBuffer = std::move(vk::raii::CommandBuffers(ld, allocInfo).front());
 	}
 
-	void CommandPool::recordCommandBuffer(vk::raii::Device& ld, vk::raii::PhysicalDevice& pd, vk::ImageView imageView, vk::ImageView depthImageView, vk::Extent2D extent, Pipeline& pipeline, Model& model, vk::raii::DescriptorSet& descriptorSet, glm::mat4 view, glm::mat4 proj, glm::mat4 modelMat, Camera& camera)
+	void CommandPool::recordCommandBuffer(
+		vk::raii::CommandBuffer& cmdBuffer,
+		vk::raii::Device& ld,
+		vk::raii::PhysicalDevice& pd,
+		vk::ImageView imageView,
+		vk::ImageView resolveImageView,
+		vk::ImageView depthImageView,
+		vk::Extent2D extent,
+		Pipeline& pipeline,
+		Model& model,
+		vk::raii::DescriptorSet& descriptorSet,
+		glm::mat4 view,
+		glm::mat4 proj,
+		glm::mat4 modelMat,
+		Camera& camera)
 	{
-		
-		// Clear screen and set clear color
+		(void)ld;
+		(void)pd;
+
 		vk::ClearValue clearColor;
 		clearColor.color = vk::ClearColorValue(std::array<float, 4>{0.05f, 0.05f, 0.05f, 1.0f});
 
-		// Setting up dynamic rendering
+		// 4x MSAA color attachment resolved into 1x HDR color target + 4x MSAA depth loaded
 		vk::RenderingAttachmentInfo colorAttachment = vk::RenderingAttachmentInfo()
 			.setImageView(imageView)
 			.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
 			.setLoadOp(vk::AttachmentLoadOp::eLoad)
 			.setStoreOp(vk::AttachmentStoreOp::eStore)
-			.setClearValue(clearColor);
+			.setClearValue(clearColor)
+			.setResolveMode(vk::ResolveModeFlagBits::eAverage)
+			.setResolveImageView(resolveImageView)
+			.setResolveImageLayout(vk::ImageLayout::eColorAttachmentOptimal);
 
 		vk::RenderingAttachmentInfo depthAttachment = vk::RenderingAttachmentInfo()
 			.setImageView(depthImageView)
 			.setImageLayout(vk::ImageLayout::eDepthAttachmentOptimal)
-			.setLoadOp(vk::AttachmentLoadOp::eClear)
+			.setLoadOp(vk::AttachmentLoadOp::eLoad)
 			.setStoreOp(vk::AttachmentStoreOp::eStore)
 			.setClearValue(vk::ClearValue().setDepthStencil(vk::ClearDepthStencilValue(1.0f, 0)));
 
@@ -56,27 +74,23 @@ namespace VKRENDERER
 
 		cmdBuffer.beginRendering(renderingInfo);
 		cmdBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline.graphicsPipeline);
-	
-		// Setting viewport and Scissors
+
 		vk::Viewport viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f);
 		cmdBuffer.setViewport(0, viewport);
 		vk::Rect2D scissor(vk::Offset2D(0, 0), extent);
 		cmdBuffer.setScissor(0, scissor);
-		
-		// Binding vertex and Index buffer
-		cmdBuffer.bindVertexBuffers(0, static_cast<vk::Buffer>(model.vb.buffer),  { 0 });
+
+		cmdBuffer.bindVertexBuffers(0, static_cast<vk::Buffer>(model.vb.buffer), { 0 });
 		cmdBuffer.bindIndexBuffer(static_cast<vk::Buffer>(model.ib.buffer), 0, vk::IndexType::eUint32);
 
-		// Binding Descriptor set 
 		cmdBuffer.bindDescriptorSets(
 			vk::PipelineBindPoint::eGraphics,
-			pipeline.graphicsPipeLineLayout, // Tera pipeline layout
-			0,                               // First set (set = 0)
-			*descriptorSet,                  // Tera updated set
-			nullptr                          // Dynamic offsets (humare paas nahi hain)
+			pipeline.graphicsPipeLineLayout,
+			0,
+			*descriptorSet,
+			nullptr
 		);
 
-		spdlog::info("RenderItems count: {}", model.renderItems.size());
 		for (const auto& item : model.renderItems)
 		{
 			const auto& prim = model.primitives[item.primitiveIndex];
@@ -88,7 +102,6 @@ namespace VKRENDERER
 			cmdBuffer.drawIndexed(prim.indexCount, 1, prim.firstIndex, prim.vertexOffset, 0);
 		}
 
-		// Draw infinite ground grid after opaque meshes, before endRendering()
 		if (*pipeline.gridPipeline != VK_NULL_HANDLE)
 		{
 			struct GridPushData
@@ -112,7 +125,5 @@ namespace VKRENDERER
 		}
 
 		cmdBuffer.endRendering();
-		//cmdBuffer.end();
-
 	}
 }

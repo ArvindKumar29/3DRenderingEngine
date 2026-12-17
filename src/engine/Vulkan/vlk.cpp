@@ -28,7 +28,7 @@ namespace VKRENDERER
 		ImGui::DestroyContext();
 		ui.pool = nullptr;
 
-		// 3. Destroy model, textures, buffers, and IBL resources before VMA allocator
+		// 3. Destroy model, textures, buffers, and PBR resources before VMA allocator
 		model.destroy(allocator);
 
 		for (auto& tex : model.textures)
@@ -102,9 +102,11 @@ namespace VKRENDERER
 			window.depthImageAllocation = nullptr;
 		}
 
-		m_ibl.destroy(allocator);
-		m_shadowMap.destroy(allocator);
+		m_msaa.destroy(allocator);
+		m_bloom.destroy(allocator);
 		m_hdrTarget.destroy(allocator);
+		m_shadowMap.destroy(allocator);
+		m_ibl.destroy(allocator);
 
 		// 4. Destroy VMA allocator after all VMA images/buffers are freed
 		if (allocator != nullptr)
@@ -113,7 +115,7 @@ namespace VKRENDERER
 			allocator = nullptr;
 		}
 
-		// 5. Destroy Vulkan RAII handles (descriptors, command pool/buffers, pipelines, swapchain, views)
+		// 5. Destroy Vulkan RAII handles
 		descriptorSet = nullptr;
 		descriptorPool = nullptr;
 
@@ -166,20 +168,16 @@ namespace VKRENDERER
 	void vlk::init()
 	{
 		ZoneScoped;
-		// Creating Window
 		uint32_t width = 1920, height = 1080;
 		const char* title = "Rendering Engine";
 		m_window = window.initWindow(width, height, title);
 		inputSystem.Init(m_window);
 
-		// Creating Vulkan Instance and Setting up Validation Layers
 		vulkanInstance.init(ctx);
 
-		// Creating surface for rendering
 		window.initSurface(vulkanInstance.instance, m_window);
 		m_Surface = &window.surface;
 
-		// Choosing appropriate physical device
 		device.getPhysicalDevice(vulkanInstance.instance, window.surface, deviceExtensions);
 		pd = device.physicalDevice;
 		vk::PhysicalDeviceProperties pdProperties = pd.getProperties();
@@ -195,7 +193,6 @@ namespace VKRENDERER
 		window.createSwapChain(device.physicalDevice, device.logicalDevice);
 		m_SwapChain = &window.swapChain;
 
-		// Initializing VMA Allocator
 		VmaVulkanFunctions vmaVulkanFunctions = {};
 		vmaVulkanFunctions.vkGetInstanceProcAddr =
 			reinterpret_cast<PFN_vkGetInstanceProcAddr>(vulkanInstance.instance.getProcAddr("vkGetInstanceProcAddr"));
@@ -211,10 +208,8 @@ namespace VKRENDERER
 
 		vmaCreateAllocator(&allocatorInfo, &allocator);
 
-		// Creating Depth Resources
 		window.depthFormat = vk::Format::eD32Sfloat;
 		window.createDepthResources(device, allocator);
-
 		window.createImageViews(device.logicalDevice);
 
 		pipeline.createGraphicsPipeline(device.logicalDevice, HDRTarget::HDR_FORMAT, window.depthFormat);
@@ -226,7 +221,6 @@ namespace VKRENDERER
 		m_cmdBuffer = &cmdPool.cmdBuffer;
 		m_cmdPool = &cmdPool.cmdPool;
 
-		// Tracy GPU initialization
 		tracyContext = TracyVkContext(
 			*vulkanInstance.instance,
 			*device.physicalDevice,
@@ -237,7 +231,6 @@ namespace VKRENDERER
 			vmaVulkanFunctions.vkGetDeviceProcAddr
 		);
 
-		// Model loading
 		model = std::move(mesh.loadFromFile("assets/GLB/ABeautifulGame.glb", device, *m_cmdBuffer, window, allocator));
 
 		vk::SamplerCreateInfo samplerInfo = vk::SamplerCreateInfo()
@@ -254,14 +247,16 @@ namespace VKRENDERER
 
 		depthTextureID = ImGui_ImplVulkan_AddTexture(*depthSampler, *window.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-		// Loading IBL pipeline (Cubemap, Skybox, Irradiance, Prefilter, BRDF LUT, Shadow Map, HDR Target)
-		m_ibl.initFromEquirectangular("assets/HDR/studio_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
+		m_ibl.initFromEquirectangular("assets/HDR/shanghai_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
 		m_ibl.initSkybox(device, allocator, HDRTarget::HDR_FORMAT, vk::Format::eUndefined, "shaders/cubemap.vert.spv", "shaders/skybox.frag.spv");
 		m_ibl.initIrradiance(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/irradiance.frag.spv", 32);
 		m_ibl.initPrefilter(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/prefilter.frag.spv", 128, 5);
 		m_ibl.initBrdfLut(device, *m_cmdBuffer, allocator, "shaders/fullscreen.vert.spv", "shaders/brdf_lut.frag.spv", 512);
 		m_shadowMap.init(device, allocator, "shaders/shadow.vert.spv", 2048);
 		m_hdrTarget.init(device, allocator, window.swapChainExtent, window.swapChainSurfaceFormat.format, "shaders/fullscreen.vert.spv", "shaders/tonemap.frag.spv");
+		m_bloom.init(device, allocator, window.swapChainExtent, **m_hdrTarget.colorImageView, **m_hdrTarget.sampler, "shaders/fullscreen.vert.spv", "shaders/bloom_downsample.frag.spv", "shaders/bloom_upsample.frag.spv");
+		m_hdrTarget.bindBloomTexture(device, **m_bloom.mips[0].view, **m_bloom.sampler);
+		m_msaa.init(device, allocator, window.swapChainExtent, HDRTarget::HDR_FORMAT, window.depthFormat);
 
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 512;
 
@@ -326,7 +321,6 @@ namespace VKRENDERER
 			.setPImageInfo(imageInfos.data())
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
 
-		// Scene UBO (binding = 1)
 		VkBufferCreateInfo uboInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
 		uboInfo.size = sizeof(SceneUBO);
 		uboInfo.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
@@ -354,7 +348,6 @@ namespace VKRENDERER
 			.setPBufferInfo(&bufferInfo)
 			.setDescriptorType(vk::DescriptorType::eUniformBuffer);
 
-		// Material SSBO (binding = 2)
 		std::vector<MaterialData> materials = model.materials;
 		if (materials.empty())
 		{
@@ -390,7 +383,6 @@ namespace VKRENDERER
 			.setPBufferInfo(&matBufferInfo)
 			.setDescriptorType(vk::DescriptorType::eStorageBuffer);
 
-		// Irradiance Cubemap (binding = 3)
 		vk::DescriptorImageInfo irrInfo = vk::DescriptorImageInfo()
 			.setSampler(**m_ibl.irradianceSampler)
 			.setImageView(**m_ibl.irradianceView)
@@ -404,7 +396,6 @@ namespace VKRENDERER
 			.setPImageInfo(&irrInfo)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
 
-		// Prefilter Specular Cubemap (binding = 4)
 		vk::DescriptorImageInfo prefInfo = vk::DescriptorImageInfo()
 			.setSampler(**m_ibl.prefilterSampler)
 			.setImageView(**m_ibl.prefilterView)
@@ -418,7 +409,6 @@ namespace VKRENDERER
 			.setPImageInfo(&prefInfo)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
 
-		// BRDF Integration LUT (binding = 5)
 		vk::DescriptorImageInfo brdfInfo = vk::DescriptorImageInfo()
 			.setSampler(**m_ibl.brdfLutSampler)
 			.setImageView(**m_ibl.brdfLutView)
@@ -431,8 +421,7 @@ namespace VKRENDERER
 			.setDescriptorCount(1)
 			.setPImageInfo(&brdfInfo)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
-		
-		// Shadow Map (binding = 6)
+
 		vk::DescriptorImageInfo shadowInfo = vk::DescriptorImageInfo()
 			.setSampler(**m_shadowMap.sampler)
 			.setImageView(**m_shadowMap.imageView)
@@ -557,7 +546,7 @@ namespace VKRENDERER
 				100.0f);
 			memcpy(sceneUboMapped, &sceneData, sizeof(SceneUBO));
 
-			// Shadow Map Pass: transition depth image -> render shadow map -> transition to shader read
+			// 1. Shadow Map Pass
 			window.transitionImageLayout(cmdPool.cmdBuffer,
 				m_shadowMap.image,
 				vk::ImageLayout::eUndefined,
@@ -580,7 +569,27 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eFragmentShader,
 				vk::ImageAspectFlagBits::eDepth);
 
-			// Transition offscreen HDR color image and depth image layouts
+			// 2. Transition 4x MSAA color, 4x MSAA depth, and 1x HDR resolve target
+			window.transitionImageLayout(cmdPool.cmdBuffer,
+				m_msaa.colorImage,
+				vk::ImageLayout::eUndefined,
+				vk::ImageLayout::eColorAttachmentOptimal,
+				vk::AccessFlags2(),
+				vk::AccessFlagBits2::eColorAttachmentWrite,
+				vk::PipelineStageFlagBits2::eTopOfPipe,
+				vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+				vk::ImageAspectFlagBits::eColor);
+
+			window.transitionImageLayout(cmdPool.cmdBuffer,
+				m_msaa.depthImage,
+				vk::ImageLayout::eUndefined,
+				vk::ImageLayout::eDepthAttachmentOptimal,
+				vk::AccessFlags2(),
+				vk::AccessFlagBits2::eDepthStencilAttachmentWrite | vk::AccessFlagBits2::eDepthStencilAttachmentRead,
+				vk::PipelineStageFlagBits2::eTopOfPipe,
+				vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+				vk::ImageAspectFlagBits::eDepth);
+
 			window.transitionImageLayout(cmdPool.cmdBuffer,
 				m_hdrTarget.colorImage,
 				vk::ImageLayout::eUndefined,
@@ -591,27 +600,29 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eColorAttachmentOutput,
 				vk::ImageAspectFlagBits::eColor);
 
-			window.transitionImageLayout(cmdPool.cmdBuffer, static_cast<vk::Image>(window.depthImage),
-				vk::ImageLayout::eUndefined,
-				vk::ImageLayout::eDepthAttachmentOptimal,
-				vk::AccessFlags2(),
-				vk::AccessFlagBits2::eDepthStencilAttachmentWrite | vk::AccessFlagBits2::eDepthStencilAttachmentRead,
-				vk::PipelineStageFlagBits2::eTopOfPipe,
-				vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
-				vk::ImageAspectFlagBits::eDepth);
-
-			// Rendering Skybox into HDR target first
-			vk::RenderingAttachmentInfo skyColorAttachment = vk::RenderingAttachmentInfo()
-				.setImageView(**m_hdrTarget.colorImageView)
+			// 3. Skybox into 4x MSAA color (resolved to 1x HDR) + 4x MSAA depth
+			vk::RenderingAttachmentInfo msaaColorAttach = vk::RenderingAttachmentInfo()
+				.setImageView(**m_msaa.colorImageView)
 				.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
 				.setLoadOp(vk::AttachmentLoadOp::eClear)
 				.setStoreOp(vk::AttachmentStoreOp::eStore)
-				.setClearValue(vk::ClearValue().setColor(vk::ClearColorValue(std::array<float, 4>{ 0.05f, 0.05f, 0.05f, 1.0f })));
+				.setClearValue(vk::ClearValue().setColor(vk::ClearColorValue(std::array<float, 4>{ 0.05f, 0.05f, 0.05f, 1.0f })))
+				.setResolveMode(vk::ResolveModeFlagBits::eAverage)
+				.setResolveImageView(**m_hdrTarget.colorImageView)
+				.setResolveImageLayout(vk::ImageLayout::eColorAttachmentOptimal);
+
+			vk::RenderingAttachmentInfo msaaDepthAttach = vk::RenderingAttachmentInfo()
+				.setImageView(**m_msaa.depthImageView)
+				.setImageLayout(vk::ImageLayout::eDepthAttachmentOptimal)
+				.setLoadOp(vk::AttachmentLoadOp::eClear)
+				.setStoreOp(vk::AttachmentStoreOp::eDontCare)
+				.setClearValue(vk::ClearValue().setDepthStencil(vk::ClearDepthStencilValue(1.0f, 0)));
 
 			vk::RenderingInfo skyRenderingInfo = vk::RenderingInfo()
 				.setRenderArea(vk::Rect2D(vk::Offset2D(0, 0), window.swapChainExtent))
 				.setLayerCount(1)
-				.setColorAttachments(skyColorAttachment);
+				.setColorAttachments(msaaColorAttach)
+				.setPDepthAttachment(&msaaDepthAttach);
 
 			cmdPool.cmdBuffer.beginRendering(skyRenderingInfo);
 			vk::Viewport skyViewport(0.0f, 0.0f,
@@ -624,26 +635,20 @@ namespace VKRENDERER
 			m_ibl.renderSkybox(cmdPool.cmdBuffer, camera.getViewMatrix(), camera.getProjectionMatrix());
 			cmdPool.cmdBuffer.endRendering();
 
-			// Render meshes + grid into HDR target
-			cmdPool.recordCommandBuffer(device.logicalDevice,
+			// 4. Meshes + Grid into 4x MSAA color (resolved to 1x HDR) + 4x MSAA depth
+			cmdPool.recordCommandBuffer(
+				cmdPool.cmdBuffer,
+				device.logicalDevice,
 				device.physicalDevice,
+				**m_msaa.colorImageView,
 				**m_hdrTarget.colorImageView,
-				window.depthImageView,
+				**m_msaa.depthImageView,
 				window.swapChainExtent,
 				pipeline,
 				model, descriptorSet, camera.getViewMatrix(),
 				camera.getProjectionMatrix(), modelMatrix, camera);
 
-			window.transitionImageLayout(cmdPool.cmdBuffer, static_cast<vk::Image>(window.depthImage),
-				vk::ImageLayout::eDepthAttachmentOptimal,
-				vk::ImageLayout::eShaderReadOnlyOptimal,
-				vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-				vk::AccessFlagBits2::eShaderRead,
-				vk::PipelineStageFlagBits2::eLateFragmentTests,
-				vk::PipelineStageFlagBits2::eFragmentShader,
-				vk::ImageAspectFlagBits::eDepth);
-
-			// HDR image -> ShaderReadOnly for Tone Mapping pass
+			// 5. Resolve/HDR image -> ShaderReadOnly for Bloom + Tone Mapping
 			window.transitionImageLayout(cmdPool.cmdBuffer,
 				m_hdrTarget.colorImage,
 				vk::ImageLayout::eColorAttachmentOptimal,
@@ -654,7 +659,9 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eFragmentShader,
 				vk::ImageAspectFlagBits::eColor);
 
-			// Swapchain image -> ColorAttachmentOptimal for Tone Map + UI
+			m_bloom.render(cmdPool.cmdBuffer, window, window.swapChainExtent, 1.0f, 0.005f);
+
+			// 6. Swapchain image -> ColorAttachmentOptimal for Tone Map + UI
 			window.transitionImageLayout(cmdPool.cmdBuffer,
 				window.swapChainImages[imageIndex],
 				vk::ImageLayout::eUndefined,
@@ -665,14 +672,14 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eColorAttachmentOutput,
 				vk::ImageAspectFlagBits::eColor);
 
-			// ACES Tone Map onto swapchain image
 			m_hdrTarget.renderToneMap(
 				cmdPool.cmdBuffer,
 				*window.swapChainImageViews[imageIndex],
 				window.swapChainExtent,
-				1.0f);
+				1.0f,
+				0.08f);
 
-			// UI Rendering on top of tone-mapped swapchain image
+			// 7. UI Rendering on top of tone-mapped swapchain image (single beginRendering / endRendering)
 			vk::RenderingAttachmentInfo uiColorAttachment = vk::RenderingAttachmentInfo()
 				.setImageView(*window.swapChainImageViews[imageIndex])
 				.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
@@ -685,6 +692,15 @@ namespace VKRENDERER
 				.setColorAttachments(uiColorAttachment);
 
 			cmdPool.cmdBuffer.beginRendering(uiRenderingInfo);
+			{
+				vk::Viewport uiViewport(0.0f, 0.0f,
+					static_cast<float>(window.swapChainExtent.width),
+					static_cast<float>(window.swapChainExtent.height),
+					0.0f, 1.0f);
+				vk::Rect2D uiScissor(vk::Offset2D(0, 0), window.swapChainExtent);
+				cmdPool.cmdBuffer.setViewport(0, uiViewport);
+				cmdPool.cmdBuffer.setScissor(0, uiScissor);
+			}
 			if (ImDrawData* drawData = ImGui::GetDrawData(); drawData != nullptr && drawData->CmdListsCount > 0)
 			{
 				ImGui_ImplVulkan_RenderDrawData(drawData, *cmdPool.cmdBuffer);
