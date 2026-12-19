@@ -1,6 +1,5 @@
 #include "Pipeline.h"
 
-
 namespace VKRENDERER
 {
 	Pipeline::Pipeline() {}
@@ -16,15 +15,12 @@ namespace VKRENDERER
 
 	void Pipeline::createGraphicsPipeline(vk::raii::Device& ld, vk::Format surfaceFormat, vk::Format depthFormat)
 	{
-		// reading spv files...
 		auto vertShaderCode = readFile("shaders/main.vert.spv");
 		auto fragShaderCode = readFile("shaders/main.frag.spv");
 
-		// creating shader module...
 		vk::raii::ShaderModule vertexShader = createShaderModule(ld, vertShaderCode);
 		vk::raii::ShaderModule fragmentShader = createShaderModule(ld, fragShaderCode);
 
-		// Shader Stage Create Infos...
 		vk::PipelineShaderStageCreateInfo vertexShaderStageCreateInfo = vk::PipelineShaderStageCreateInfo()
 			.setStage(vk::ShaderStageFlagBits::eVertex)
 			.setModule(*vertexShader)
@@ -35,13 +31,11 @@ namespace VKRENDERER
 			.setPName("main");
 		vk::PipelineShaderStageCreateInfo shaderStage[] = { vertexShaderStageCreateInfo, fragmentShaderStageCreateInfo };
 
-		// Vertex input for shaders(Vertex and Index buffers and other data) with appropriate memory allocation
 		auto bindingDescription = Vertex::getBindingDescription();
 		auto attributeDescription = Vertex::getAttributeDescription();
 		vk::PipelineVertexInputStateCreateInfo vertexInputCreateInfo = vk::PipelineVertexInputStateCreateInfo()
 			.setVertexBindingDescriptions(bindingDescription)
 			.setVertexAttributeDescriptions(attributeDescription);
-
 
 		vk::PipelineInputAssemblyStateCreateInfo inputAssemblyCreateInfo = vk::PipelineInputAssemblyStateCreateInfo()
 			.setTopology(vk::PrimitiveTopology::eTriangleList)
@@ -49,7 +43,6 @@ namespace VKRENDERER
 
 		constexpr uint32_t MAX_BINDLESS_TEXTURES = 512;
 
-		// Binding = 0 for bindless textures
 		vk::DescriptorSetLayoutBinding texBinding{};
 		texBinding.binding = 0;
 		texBinding.descriptorType = vk::DescriptorType::eCombinedImageSampler;
@@ -57,7 +50,6 @@ namespace VKRENDERER
 		texBinding.stageFlags = vk::ShaderStageFlagBits::eFragment;
 		texBinding.pImmutableSamplers = nullptr;
 
-		// Binding = 1 for SceneUBO uniform buffer
 		vk::DescriptorSetLayoutBinding uboBinding{};
 		uboBinding.binding = 1;
 		uboBinding.descriptorType = vk::DescriptorType::eUniformBuffer;
@@ -65,7 +57,6 @@ namespace VKRENDERER
 		uboBinding.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 		uboBinding.pImmutableSamplers = nullptr;
 
-		// Binding = 2 for MaterialData storage buffer
 		vk::DescriptorSetLayoutBinding matBinding{};
 		matBinding.binding = 2;
 		matBinding.descriptorType = vk::DescriptorType::eStorageBuffer;
@@ -73,28 +64,24 @@ namespace VKRENDERER
 		matBinding.stageFlags = vk::ShaderStageFlagBits::eFragment;
 		matBinding.pImmutableSamplers = nullptr;
 
-		// Binding = 3: Irradiance Cubemap
 		vk::DescriptorSetLayoutBinding irrBinding = vk::DescriptorSetLayoutBinding()
 			.setBinding(3)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
 			.setDescriptorCount(1)
 			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
 
-		// Binding = 4: Prefiltered Specular Cubemap
 		vk::DescriptorSetLayoutBinding prefBinding = vk::DescriptorSetLayoutBinding()
 			.setBinding(4)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
 			.setDescriptorCount(1)
 			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
 
-		// Binding = 5: BRDF Integration LUT (2D)
 		vk::DescriptorSetLayoutBinding brdfBinding = vk::DescriptorSetLayoutBinding()
 			.setBinding(5)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
 			.setDescriptorCount(1)
 			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
 
-		// Binding = 6: Shadow Map (Depth Texture)
 		vk::DescriptorSetLayoutBinding shadowBinding = vk::DescriptorSetLayoutBinding()
 			.setBinding(6)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
@@ -122,15 +109,13 @@ namespace VKRENDERER
 			.setBindings(bindings);
 		descriptorSetLayout = ld.createDescriptorSetLayout(layoutCreateInfo);
 
-		// Dynamic viewport and Scissors
 		std::vector<vk::DynamicState> dynamicState = { vk::DynamicState::eViewport, vk::DynamicState::eScissor };
 		vk::PipelineDynamicStateCreateInfo dynamicStateCreateInfo = vk::PipelineDynamicStateCreateInfo()
 			.setDynamicStates(dynamicState);
 		vk::PipelineViewportStateCreateInfo viewPortStateCreateInfo = vk::PipelineViewportStateCreateInfo()
 			.setViewportCount(1)
 			.setScissorCount(1);
-		
-		// Rasterizer 
+
 		vk::PipelineRasterizationStateCreateInfo resterizerStateCreateInfo = vk::PipelineRasterizationStateCreateInfo()
 			.setDepthClampEnable(vk::False)
 			.setRasterizerDiscardEnable(vk::False)
@@ -140,7 +125,6 @@ namespace VKRENDERER
 			.setFrontFace(vk::FrontFace::eClockwise)
 			.setDepthBiasEnable(vk::False);
 
-		// Depth Stencil
 		vk::PipelineDepthStencilStateCreateInfo depthStencilCreateInfo = vk::PipelineDepthStencilStateCreateInfo()
 			.setDepthTestEnable(vk::True)
 			.setDepthWriteEnable(vk::True)
@@ -148,12 +132,11 @@ namespace VKRENDERER
 			.setDepthBoundsTestEnable(vk::False)
 			.setStencilTestEnable(vk::False);
 
-		// MultiSampling
+		// 4x MSAA to match m_msaa attachments
 		vk::PipelineMultisampleStateCreateInfo multisampleCreateInfo = vk::PipelineMultisampleStateCreateInfo()
 			.setSampleShadingEnable(vk::False)
-			.setRasterizationSamples(vk::SampleCountFlagBits::e1);
+			.setRasterizationSamples(vk::SampleCountFlagBits::e4);
 
-		// Color Blending 
 		vk::PipelineColorBlendAttachmentState colorBlendAttachment = vk::PipelineColorBlendAttachmentState()
 			.setColorWriteMask(
 				vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
@@ -163,7 +146,6 @@ namespace VKRENDERER
 			.setLogicOpEnable(vk::False)
 			.setAttachments(colorBlendAttachment);
 
-		// Pipeline Layout
 		vk::PushConstantRange pushConstantRange = vk::PushConstantRange()
 			.setStageFlags(vk::ShaderStageFlagBits::eVertex)
 			.setOffset(0)
@@ -175,11 +157,10 @@ namespace VKRENDERER
 
 		graphicsPipeLineLayout = vk::raii::PipelineLayout(ld, pipelineLayoutCreateInfo);
 
-		// Dynamic Rendering
 		vk::PipelineRenderingCreateInfo renderingCreateInfo = vk::PipelineRenderingCreateInfo()
 			.setColorAttachmentFormats(surfaceFormat)
 			.setDepthAttachmentFormat(depthFormat);
-		// Final Graphics Pipeline Creation
+
 		vk::GraphicsPipelineCreateInfo graphicsPipelineCreateInfo = vk::GraphicsPipelineCreateInfo()
 			.setPNext(&renderingCreateInfo)
 			.setStages(shaderStage)
@@ -193,7 +174,6 @@ namespace VKRENDERER
 			.setPDynamicState(&dynamicStateCreateInfo)
 			.setLayout(*graphicsPipeLineLayout);
 
-		// Creating graphics Pipeline
 		graphicsPipeline = vk::raii::Pipeline(ld, nullptr, graphicsPipelineCreateInfo);
 	}
 
@@ -216,7 +196,6 @@ namespace VKRENDERER
 				.setPName("main")
 		};
 
-		// No vertex buffer bindings needed (uses gl_VertexIndex)
 		vk::PipelineVertexInputStateCreateInfo vertexInput{};
 
 		vk::PipelineInputAssemblyStateCreateInfo inputAssembly = vk::PipelineInputAssemblyStateCreateInfo()
@@ -231,7 +210,6 @@ namespace VKRENDERER
 			.setViewportCount(1)
 			.setScissorCount(1);
 
-		// CullMode = None taaki upar aur neeche dono side se grid dikhe
 		vk::PipelineRasterizationStateCreateInfo rasterizer = vk::PipelineRasterizationStateCreateInfo()
 			.setDepthClampEnable(vk::False)
 			.setRasterizerDiscardEnable(vk::False)
@@ -241,7 +219,6 @@ namespace VKRENDERER
 			.setFrontFace(vk::FrontFace::eCounterClockwise)
 			.setDepthBiasEnable(vk::False);
 
-		// Depth test ON (chess pieces grid ko occlude karein), depth write OFF
 		vk::PipelineDepthStencilStateCreateInfo depthStencil = vk::PipelineDepthStencilStateCreateInfo()
 			.setDepthTestEnable(vk::True)
 			.setDepthWriteEnable(vk::False)
@@ -249,11 +226,11 @@ namespace VKRENDERER
 			.setDepthBoundsTestEnable(vk::False)
 			.setStencilTestEnable(vk::False);
 
+		// 4x MSAA to match m_msaa attachments
 		vk::PipelineMultisampleStateCreateInfo multisample = vk::PipelineMultisampleStateCreateInfo()
 			.setSampleShadingEnable(vk::False)
-			.setRasterizationSamples(vk::SampleCountFlagBits::e1);
+			.setRasterizationSamples(vk::SampleCountFlagBits::e4);
 
-		// Alpha blending ON for smooth distance fade
 		vk::PipelineColorBlendAttachmentState blendAttachment = vk::PipelineColorBlendAttachmentState()
 			.setColorWriteMask(
 				vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
@@ -271,9 +248,6 @@ namespace VKRENDERER
 			.setLogicOpEnable(vk::False)
 			.setAttachments(blendAttachment);
 
-		// Push constant: view (64B) + proj (64B) + cameraPos (vec3 -> 12B) + gridSize (4B) = 144B (or keep within 128B using vec4!)
-		// Better: pack cameraPos.xyz + gridSize into a single vec4 (16B): 64 + 64 + 16 = 144B.
-		// Even safer: use mat4 viewProj (64B) + vec4 camPosAndSize (16B) = 80B (fits inside 128B Vulkan minimum!).
 		vk::PushConstantRange pcRange = vk::PushConstantRange()
 			.setStageFlags(vk::ShaderStageFlagBits::eVertex)
 			.setOffset(0)

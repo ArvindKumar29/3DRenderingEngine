@@ -85,9 +85,9 @@ namespace VKRENDERER
 		ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
 		ImGui::Text("Camera Position: (%.2f, %.2f, %.2f)", camera.getPosition().x, camera.getPosition().y, camera.getPosition().z);
 		ImGui::Separator();
-		ImGui::Text("Depth Texture ID: %p", static_cast<void*>(depthTextureID.operator VkDescriptorSet()));
-		ImGui::Image((ImTextureID)static_cast<VkDescriptorSet>(depthTextureID), ImVec2(300, 300), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
-		ImGui::Separator();
+		//ImGui::Text("Depth Texture ID: %p", static_cast<void*>(depthTextureID.operator VkDescriptorSet()));
+		//ImGui::Image((ImTextureID)static_cast<VkDescriptorSet>(depthTextureID), ImVec2(300, 300), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
+		//ImGui::Separator();
 		ImGui::SliderFloat("Camera Sensitivity", &sensitivity, 0.1f, 10.0f);
 		ImGui::SliderFloat("Camera Move Speed", &moveSpeed, 0.1f, 20.0f);
 		ImGui::Separator();

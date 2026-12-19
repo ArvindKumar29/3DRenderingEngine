@@ -548,7 +548,7 @@ namespace VKRENDERER
             .setLineWidth(1.0f);
 
         vk::PipelineMultisampleStateCreateInfo multisample = vk::PipelineMultisampleStateCreateInfo()
-            .setRasterizationSamples(vk::SampleCountFlagBits::e1);
+            .setRasterizationSamples(vk::SampleCountFlagBits::e4);
 
         vk::PipelineDepthStencilStateCreateInfo depthStencil = vk::PipelineDepthStencilStateCreateInfo()
             .setDepthTestEnable(VK_FALSE)

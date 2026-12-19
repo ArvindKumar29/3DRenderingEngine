@@ -2,19 +2,19 @@
 
 This is a plan, not a promise. The order of the tiers matters more than the dates, and anything that slips is noted in the [devlog](devlog/).
 
-## Setup (October 2026)
+## Setup
 
 * \[x] CMake and vcpkg toolchain
 * \[x] Empty window
 
-## Milestone 1: first triangle (November)
+## Milestone 1: first triangle
 
 * \[x] Instance, device and swapchain
 * \[x] Frames in flight and command buffers
 * \[x] Shader pipeline with runtime compilation
 * \[x] Triangle on screen with zero validation errors
 
-## Milestone 2: geometry and tools (late November)
+## Milestone 2: geometry and tools
 
 * \[x] Vertex and index buffers with staging uploads
 * \[x] Depth buffering
@@ -22,25 +22,24 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 * \[x] ImGui debug UI
 * \[x] GPU memory with VMA
 
-## Milestone 3: assets (December)
+## Milestone 3: assets
 
 * \[x] Textures with stb\_image
 * \[x] glTF static meshes with fastgltf
 * \[x] Descriptor indexing (bindless textures)
 * \[x] CPU and GPU profiling zones with Tracy
 
-## Foundation (January to February)
+## Foundation
 
 * \[x] Physically based shading (metallic-roughness)
 * \[x] Material system
 * \[x] Image-based lighting
 * \[x] Shadow maps for directional lights
 * \[x] HDR, tone mapping and bloom
-* \[ ] MSAA
+* \[x] MSAA
 * \[ ] Data-oriented scene graph and transform hierarchy
-* \[ ] Thin Vulkan wrapper extracted from repeated patterns
 
-## Core (March to June)
+## Core
 
 * \[ ] Indirect rendering, CPU frustum culling and LODs
 * \[ ] Skeletal animation baseline
@@ -51,7 +50,7 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 * \[ ] Profiling pass with Nsight or Radeon GPU Profiler and RenderDoc
 * \[ ] Benchmarks and architecture notes
 
-## Stretch (July onward)
+## Stretch
 
 * \[ ] Animation blending and morph targets
 * \[ ] GPU-driven culling with Hi-Z and multi-draw indirect

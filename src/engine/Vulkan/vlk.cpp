@@ -239,20 +239,23 @@ namespace VKRENDERER
 			.setAddressModeU(vk::SamplerAddressMode::eClampToEdge)
 			.setAddressModeV(vk::SamplerAddressMode::eClampToEdge)
 			.setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
-			.setBorderColor(vk::BorderColor::eFloatOpaqueWhite);
+			.setBorderColor(vk::BorderColor::eFloatOpaqueWhite)
+			.setCompareEnable(vk::False);
 		depthSampler = vk::raii::Sampler(device.logicalDevice, samplerInfo);
 
 		pipeline.createSyncObjects(device.logicalDevice, static_cast<uint32_t>(window.swapChainImages.size()));
 		ui.init(window, device, vulkanInstance.instance);
-
-		depthTextureID = ImGui_ImplVulkan_AddTexture(*depthSampler, *window.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
 		m_ibl.initFromEquirectangular("assets/HDR/shanghai_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
 		m_ibl.initSkybox(device, allocator, HDRTarget::HDR_FORMAT, vk::Format::eUndefined, "shaders/cubemap.vert.spv", "shaders/skybox.frag.spv");
 		m_ibl.initIrradiance(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/irradiance.frag.spv", 32);
 		m_ibl.initPrefilter(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/prefilter.frag.spv", 128, 5);
 		m_ibl.initBrdfLut(device, *m_cmdBuffer, allocator, "shaders/fullscreen.vert.spv", "shaders/brdf_lut.frag.spv", 512);
+
 		m_shadowMap.init(device, allocator, "shaders/shadow.vert.spv", 2048);
+
+		depthTextureID = ImGui_ImplVulkan_AddTexture(*depthSampler, **m_shadowMap.imageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
 		m_hdrTarget.init(device, allocator, window.swapChainExtent, window.swapChainSurfaceFormat.format, "shaders/fullscreen.vert.spv", "shaders/tonemap.frag.spv");
 		m_bloom.init(device, allocator, window.swapChainExtent, **m_hdrTarget.colorImageView, **m_hdrTarget.sampler, "shaders/fullscreen.vert.spv", "shaders/bloom_downsample.frag.spv", "shaders/bloom_upsample.frag.spv");
 		m_hdrTarget.bindBloomTexture(device, **m_bloom.mips[0].view, **m_bloom.sampler);

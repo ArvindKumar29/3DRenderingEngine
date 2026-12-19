@@ -7,7 +7,7 @@ file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
 
 # 2. TARGET CREATION
 # Bundles all the discovered C++ files into a single Static Library named "engine".
-add_library(engine STATIC ${ENGINE_SOURCES} "Renderer/Camera.h" "Time.cpp" "Renderer/UI.h" "Vulkan/vma.cpp" "Vulkan/vma.h" "Renderer/StbImage.cpp" "Renderer/Texture.h" "Renderer/Texture.cpp" "Renderer/Mesh.h" "Renderer/Mesh.cpp" "Renderer/PBR/Material.h" "Renderer/PBR/Material.cpp" "Renderer/PBR/IBL.h" "Renderer/PBR/ShadowMap.h" "Renderer/PBR/HDRTarget.h" "Renderer/PBR/HDRTarget.cpp" "Renderer/PBR/bloom.h" "Renderer/PBR/Bloom.cpp" "Renderer/PBR/MSAA.h" "Renderer/PBR/MSAA.cpp")
+add_library(engine STATIC ${ENGINE_SOURCES} "Renderer/Camera.h" "Time.cpp" "Renderer/UI.h" "Vulkan/vma.cpp" "Vulkan/vma.h" "Renderer/StbImage.cpp" "Renderer/Texture.h" "Renderer/Texture.cpp" "Renderer/Mesh.h" "Renderer/Mesh.cpp" "Renderer/PBR/Material.h" "Renderer/PBR/Material.cpp" "Renderer/PBR/IBL.h" "Renderer/PBR/ShadowMap.h" "Renderer/PBR/HDRTarget.h" "Renderer/PBR/HDRTarget.cpp" "Renderer/PBR/bloom.h" "Renderer/PBR/Bloom.cpp" "Renderer/PBR/MSAA.h" "Renderer/PBR/MSAA.cpp" "Renderer/SceneGraph.h" "Renderer/SceneGraph.cpp")
 
 # Automatically mirrors your actual folder structure (e.g., core/, renderer/) inside 
 # Visual Studio's Solution Explorer so everything stays organized.
