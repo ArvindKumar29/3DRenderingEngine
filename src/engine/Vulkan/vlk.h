@@ -34,6 +34,8 @@
 #include "../Renderer/PBR/HDRTarget.h"
 #include "../Renderer/PBR/Bloom.h"
 #include "../Renderer/PBR/MSAA.h"
+#include "../Renderer/SceneHierarchy.h"
+#include "../Renderer/PBR/DebugLineRenderer.h"
 
 namespace VKRENDERER
 {
@@ -97,6 +99,9 @@ namespace VKRENDERER
 		HDRTarget m_hdrTarget;
 		Bloom m_bloom;
 		MSAA m_msaa;
+		SceneHierarchy m_sceneHierarchyUI;
+		SceneDebugState m_sceneDebugState;
+		DebugLineRenderer m_debugLines;
 
 		struct pushConstantData
 		{

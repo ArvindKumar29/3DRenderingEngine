@@ -37,7 +37,7 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 * \[x] Shadow maps for directional lights
 * \[x] HDR, tone mapping and bloom
 * \[x] MSAA
-* \[ ] Data-oriented scene graph and transform hierarchy
+* \[x] Data-oriented scene graph and transform hierarchy
 
 ## Core
 
@@ -50,7 +50,7 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 * \[ ] Profiling pass with Nsight or Radeon GPU Profiler and RenderDoc
 * \[ ] Benchmarks and architecture notes
 
-## Stretch
+## Stretchs
 
 * \[ ] Animation blending and morph targets
 * \[ ] GPU-driven culling with Hi-Z and multi-draw indirect

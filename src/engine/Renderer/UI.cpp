@@ -74,7 +74,7 @@ namespace VKRENDERER
 		}
 	}
 
-	void UI::renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID)
+	void UI::renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID, SceneGraph& sceneGraph, float dt)
 	{
 		ImGui_ImplVulkan_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
@@ -92,6 +92,9 @@ namespace VKRENDERER
 		ImGui::SliderFloat("Camera Move Speed", &moveSpeed, 0.1f, 20.0f);
 		ImGui::Separator();
 		ImGui::End();
+
+		sceneHierarchyUI.draw(sceneGraph, sceneDebugState, dt);
+
 		ImGui::Render();
 	}
 }

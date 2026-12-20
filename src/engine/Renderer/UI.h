@@ -12,6 +12,8 @@
 #include "../Vulkan/Device.h"
 #include "../Vulkan/Window.h"
 #include "Camera.h"
+#include "SceneGraph.h"
+#include "SceneHierarchy.h"
 
 namespace VKRENDERER
 {
@@ -21,7 +23,7 @@ namespace VKRENDERER
 		UI();
 		~UI();
 		void init(Window& window, Device& device, vk::raii::Instance& instance);
-		void renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID);
+		void renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID, SceneGraph& sceneGraph, float dt);
 
 		vk::raii::DescriptorPool pool = nullptr;
 
@@ -31,5 +33,8 @@ namespace VKRENDERER
 	private:
 		VkFormat colorAttachmentFormat = VK_FORMAT_UNDEFINED;
 		ImGui_ImplVulkan_PipelineInfo pipelineInfo = {};
+
+		SceneHierarchy sceneHierarchyUI;
+		SceneDebugState sceneDebugState;
 	};
 }

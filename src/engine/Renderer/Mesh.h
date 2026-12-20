@@ -2,6 +2,8 @@
 #include "Buffers.h"
 #include "Vertex.h"
 #include "Texture.h"
+#include "SceneHierarchy.h"
+#include "SceneGraph.h"
 #include "../Vulkan/Window.h"
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
@@ -19,11 +21,18 @@ namespace VKRENDERER
         glm::mat4 transform = glm::mat4(1.0f);
         uint32_t textureIndex = 0;
         uint32_t materialIndex = 0;
+
+        glm::vec3 boundsMin{ 0.0f };
+        glm::vec3 boundsMax{ 0.0f };
     };
 
-    struct RenderItem {
-        uint32_t primitiveIndex;
-        glm::mat4 transform = glm::mat4(1.0f);
+    struct RenderItem
+    {
+        uint32_t primitiveIndex = 0;
+        uint32_t nodeIndex = 0;
+        glm::mat4 transform{ 1.0f };
+        glm::vec3 boundsMin{ 0.0f };
+        glm::vec3 boundsMax{ 0.0f };
     };
 
     struct Model {
@@ -34,6 +43,8 @@ namespace VKRENDERER
         std::vector<RenderItem> renderItems;
         std::vector<Texture> textures;
         std::vector<MaterialData> materials;
+        std::vector<std::pair<uint32_t, uint32_t>> meshPrimitiveRanges;
+        SceneGraph sceneGraph;
 
 
         Model() = default;

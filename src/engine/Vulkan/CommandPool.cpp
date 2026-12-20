@@ -93,9 +93,18 @@ namespace VKRENDERER
 
 		for (const auto& item : model.renderItems)
 		{
+			if (item.primitiveIndex >= model.primitives.size())
+				continue;
+
 			const auto& prim = model.primitives[item.primitiveIndex];
-			glm::mat4 finalModel = modelMat * item.transform;
-			uint32_t matIndex = prim.materialIndex;
+			if (prim.indexCount == 0)
+				continue;
+
+			const glm::mat4 finalModel = (static_cast<size_t>(item.nodeIndex) < model.sceneGraph.worldMatrices.size())
+				? model.sceneGraph.worldMatrices[static_cast<size_t>(item.nodeIndex)]
+				: (modelMat * item.transform);
+
+			const uint32_t matIndex = prim.materialIndex;
 
 			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &finalModel);
 			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, sizeof(glm::mat4), sizeof(uint32_t), &matIndex);

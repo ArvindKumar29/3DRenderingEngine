@@ -1,0 +1,202 @@
+#include "DebugLineRenderer.h"
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+#include <utility>
+
+namespace VKRENDERER
+{
+    namespace
+    {
+        std::vector<char> readSpv(const std::string& path)
+        {
+            std::ifstream f(path, std::ios::ate | std::ios::binary);
+            if (!f.is_open())
+                throw std::runtime_error("Failed to open debug line SPV: " + path);
+            std::vector<char> buf(static_cast<size_t>(f.tellg()));
+            f.seekg(0);
+            f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+            return buf;
+        }
+    }
+
+    void DebugLineRenderer::init(
+        Device& device,
+        VmaAllocator allocator,
+        vk::Format colorFormat,
+        vk::Format depthFormat,
+        vk::SampleCountFlagBits samples,
+        const std::string& vertSpv,
+        const std::string& fragSpv)
+    {
+        m_vertices.reserve(MAX_VERTICES);
+
+        VkBufferCreateInfo bInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+        bInfo.size = sizeof(DebugLineVertex) * MAX_VERTICES;
+        bInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        bInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VmaAllocationCreateInfo aInfo{};
+        aInfo.usage = VMA_MEMORY_USAGE_AUTO;
+        aInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+            VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+        VmaAllocationInfo outInfo{};
+        if (vmaCreateBuffer(allocator, &bInfo, &aInfo, &m_vb, &m_vbAlloc, &outInfo) != VK_SUCCESS)
+            throw std::runtime_error("Failed to create DebugLineRenderer VB!");
+        m_mapped = outInfo.pMappedData;
+
+        vk::PushConstantRange pcRange(vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4));
+        m_layout.emplace(device.logicalDevice, vk::PipelineLayoutCreateInfo().setPushConstantRanges(pcRange));
+
+        auto vCode = readSpv(vertSpv);
+        auto fCode = readSpv(fragSpv);
+        vk::raii::ShaderModule vMod(device.logicalDevice,
+            vk::ShaderModuleCreateInfo().setCodeSize(vCode.size()).setPCode(reinterpret_cast<const uint32_t*>(vCode.data())));
+        vk::raii::ShaderModule fMod(device.logicalDevice,
+            vk::ShaderModuleCreateInfo().setCodeSize(fCode.size()).setPCode(reinterpret_cast<const uint32_t*>(fCode.data())));
+
+        vk::PipelineShaderStageCreateInfo stages[] = {
+            vk::PipelineShaderStageCreateInfo().setStage(vk::ShaderStageFlagBits::eVertex).setModule(*vMod).setPName("main"),
+            vk::PipelineShaderStageCreateInfo().setStage(vk::ShaderStageFlagBits::eFragment).setModule(*fMod).setPName("main")
+        };
+
+        vk::VertexInputBindingDescription binding(0, sizeof(DebugLineVertex), vk::VertexInputRate::eVertex);
+        std::array<vk::VertexInputAttributeDescription, 2> attrs = {
+            vk::VertexInputAttributeDescription(0, 0, vk::Format::eR32G32B32Sfloat, offsetof(DebugLineVertex, pos)),
+            vk::VertexInputAttributeDescription(1, 0, vk::Format::eR32G32B32Sfloat, offsetof(DebugLineVertex, color))
+        };
+        vk::PipelineVertexInputStateCreateInfo vi({}, binding, attrs);
+        vk::PipelineInputAssemblyStateCreateInfo ia({}, vk::PrimitiveTopology::eLineList);
+
+        std::array<vk::DynamicState, 2> dynStates = { vk::DynamicState::eViewport, vk::DynamicState::eScissor };
+        vk::PipelineDynamicStateCreateInfo dyn({}, dynStates);
+        vk::PipelineViewportStateCreateInfo vp({}, 1, nullptr, 1, nullptr);
+        vk::PipelineRasterizationStateCreateInfo rast(
+            {}, false, false, vk::PolygonMode::eFill, vk::CullModeFlagBits::eNone,
+            vk::FrontFace::eCounterClockwise, false, 0.0f, 0.0f, 0.0f, 1.0f);
+        vk::PipelineDepthStencilStateCreateInfo ds({}, true, false, vk::CompareOp::eLessOrEqual);
+        vk::PipelineMultisampleStateCreateInfo ms({}, samples);
+        vk::PipelineColorBlendAttachmentState cbAtt(
+            false, {}, {}, {}, {}, {}, {},
+            vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA);
+        vk::PipelineColorBlendStateCreateInfo cb({}, false, {}, cbAtt);
+
+        vk::PipelineRenderingCreateInfo ri{};
+        ri.setColorAttachmentFormats(colorFormat).setDepthAttachmentFormat(depthFormat);
+
+        m_pipeline.emplace(device.logicalDevice, nullptr, vk::GraphicsPipelineCreateInfo()
+            .setPNext(&ri).setStages(stages).setPVertexInputState(&vi).setPInputAssemblyState(&ia)
+            .setPViewportState(&vp).setPRasterizationState(&rast).setPDepthStencilState(&ds)
+            .setPMultisampleState(&ms).setPColorBlendState(&cb).setPDynamicState(&dyn).setLayout(**m_layout));
+    }
+
+    void DebugLineRenderer::appendNodeDebug(
+        const Model& model,
+        uint32_t nodeIndex,
+        bool drawBounds,
+        bool drawAxes,
+        float axisLength)
+    {
+        if (nodeIndex >= model.sceneGraph.worldMatrices.size())
+            return;
+
+        const glm::mat4& world = model.sceneGraph.worldMatrices[nodeIndex];
+
+        if (drawAxes)
+        {
+            const glm::vec3 origin = glm::vec3(world[3]);
+            const glm::vec3 xDir = glm::vec3(world[0]);
+            const glm::vec3 yDir = glm::vec3(world[1]);
+            const glm::vec3 zDir = glm::vec3(world[2]);
+
+            const glm::vec3 xAxis = (glm::length(xDir) > 1e-5f) ? glm::normalize(xDir) * axisLength : glm::vec3(axisLength, 0.0f, 0.0f);
+            const glm::vec3 yAxis = (glm::length(yDir) > 1e-5f) ? glm::normalize(yDir) * axisLength : glm::vec3(0.0f, axisLength, 0.0f);
+            const glm::vec3 zAxis = (glm::length(zDir) > 1e-5f) ? glm::normalize(zDir) * axisLength : glm::vec3(0.0f, 0.0f, axisLength);
+
+            m_vertices.push_back({ origin,{ 1.0f, 0.1f, 0.1f } });
+            m_vertices.push_back({ origin + xAxis,{ 1.0f, 0.1f, 0.1f } });
+
+            m_vertices.push_back({ origin,{ 0.1f, 1.0f, 0.1f } });
+            m_vertices.push_back({ origin + yAxis,{ 0.1f, 1.0f, 0.1f } });
+
+            m_vertices.push_back({ origin,{ 0.2f, 0.5f, 1.0f } });
+            m_vertices.push_back({ origin + zAxis,{ 0.2f, 0.5f, 1.0f } });
+        }
+
+        if (drawBounds && nodeIndex < model.sceneGraph.nodeToRenderItem.size())
+        {
+            const int32_t itemIdx = model.sceneGraph.nodeToRenderItem[nodeIndex];
+            if (itemIdx >= 0 && static_cast<size_t>(itemIdx) < model.renderItems.size())
+            {
+                const auto& item = model.renderItems[static_cast<size_t>(itemIdx)];
+                const glm::vec3 mn = item.boundsMin;
+                const glm::vec3 mx = item.boundsMax;
+
+                if (mn != mx)
+                {
+                    const std::array<glm::vec3, 8> corners = {
+                        glm::vec3(mn.x, mn.y, mn.z), glm::vec3(mx.x, mn.y, mn.z),
+                        glm::vec3(mx.x, mx.y, mn.z), glm::vec3(mn.x, mx.y, mn.z),
+                        glm::vec3(mn.x, mn.y, mx.z), glm::vec3(mx.x, mn.y, mx.z),
+                        glm::vec3(mx.x, mx.y, mx.z), glm::vec3(mn.x, mx.y, mx.z)
+                    };
+
+                    static constexpr std::array<std::pair<int, int>, 12> edges = { {
+                        { 0,1 },{ 1,2 },{ 2,3 },{ 3,0 },
+                        { 4,5 },{ 5,6 },{ 6,7 },{ 7,4 },
+                        { 0,4 },{ 1,5 },{ 2,6 },{ 3,7 }
+                    } };
+
+                    const glm::vec3 boxColor{ 1.0f, 0.85f, 0.15f };
+                    for (const auto& [a, b] : edges)
+                    {
+                        const glm::vec3 wa = glm::vec3(world * glm::vec4(corners[a], 1.0f));
+                        const glm::vec3 wb = glm::vec3(world * glm::vec4(corners[b], 1.0f));
+                        m_vertices.push_back({ wa, boxColor });
+                        m_vertices.push_back({ wb, boxColor });
+                    }
+                }
+            }
+        }
+    }
+
+    void DebugLineRenderer::uploadAndDraw(
+        vk::raii::CommandBuffer& cmdBuffer,
+        vk::Extent2D extent,
+        const glm::mat4& viewProj)
+    {
+        if (m_vertices.empty() || !m_pipeline.has_value() || m_mapped == nullptr)
+        {
+            m_vertices.clear();
+            return;
+        }
+
+        const uint32_t count = std::min(static_cast<uint32_t>(m_vertices.size()), MAX_VERTICES);
+        std::memcpy(m_mapped, m_vertices.data(), sizeof(DebugLineVertex) * count);
+
+        cmdBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, **m_pipeline);
+        cmdBuffer.setViewport(0, vk::Viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f));
+        cmdBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), extent));
+        cmdBuffer.bindVertexBuffers(0, vk::Buffer(m_vb), vk::DeviceSize{ 0 });
+        cmdBuffer.pushConstants<glm::mat4>(**m_layout, vk::ShaderStageFlagBits::eVertex, 0, viewProj);
+        cmdBuffer.draw(count, 1, 0, 0);
+
+        m_vertices.clear();
+    }
+
+    void DebugLineRenderer::destroy(VmaAllocator allocator)
+    {
+        m_pipeline.reset();
+        m_layout.reset();
+        if (m_vb != VK_NULL_HANDLE)
+        {
+            vmaDestroyBuffer(allocator, m_vb, m_vbAlloc);
+            m_vb = VK_NULL_HANDLE;
+            m_vbAlloc = nullptr;
+            m_mapped = nullptr;
+        }
+    }
+}

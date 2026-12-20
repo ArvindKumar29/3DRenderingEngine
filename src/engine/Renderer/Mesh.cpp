@@ -1,9 +1,101 @@
 #include "Mesh.h"
 #include <algorithm>
+#include <cstring>
+#include <filesystem>
 #include <optional>
+#include <queue>
+#include <unordered_map>
 
 namespace VKRENDERER
 {
+	namespace
+	{
+		struct GlbQueueEntry
+		{
+			size_t gltfNodeIdx;
+			int32_t graphParentIdx;
+		};
+
+		TransformTRS extractTRS(const fastgltf::Node& node)
+		{
+			TransformTRS trs{};
+
+			if (const auto* pTransform = std::get_if<fastgltf::TRS>(&node.transform))
+			{
+				trs.translation = glm::vec3(
+					static_cast<float>(pTransform->translation[0]),
+					static_cast<float>(pTransform->translation[1]),
+					static_cast<float>(pTransform->translation[2]));
+
+				// glTF quaternion is (x, y, z, w); glm::quat takes (w, x, y, z)
+				trs.rotation = glm::quat(
+					static_cast<float>(pTransform->rotation[3]),
+					static_cast<float>(pTransform->rotation[0]),
+					static_cast<float>(pTransform->rotation[1]),
+					static_cast<float>(pTransform->rotation[2]));
+
+				trs.scale = glm::vec3(
+					static_cast<float>(pTransform->scale[0]),
+					static_cast<float>(pTransform->scale[1]),
+					static_cast<float>(pTransform->scale[2]));
+			}
+
+			return trs;
+		}
+	}
+
+	void flattenGltfSceneToGraph(const fastgltf::Asset& gltfModel, Model& outModel)
+	{
+		outModel.sceneGraph.clear();
+
+		if (gltfModel.scenes.empty())
+			return;
+
+		const size_t sceneIdx = gltfModel.defaultScene.value_or(0);
+		if (sceneIdx >= gltfModel.scenes.size())
+			return;
+
+		const fastgltf::Scene& scene = gltfModel.scenes[sceneIdx];
+
+		std::queue<GlbQueueEntry> q;
+		for (size_t rootNode : scene.nodeIndices)
+		{
+			q.push({ rootNode, kInvalidParent });
+		}
+
+		while (!q.empty())
+		{
+			const GlbQueueEntry entry = q.front();
+			q.pop();
+
+			if (entry.gltfNodeIdx >= gltfModel.nodes.size())
+				continue;
+
+			const fastgltf::Node& gltfNode = gltfModel.nodes[entry.gltfNodeIdx];
+			const std::string nodeName = gltfNode.name.empty()
+				? ("Node_" + std::to_string(entry.gltfNodeIdx))
+				: std::string(gltfNode.name);
+
+			const NodeHandle graphNode = outModel.sceneGraph.addNode(
+				nodeName,
+				entry.graphParentIdx,
+				extractTRS(gltfNode),
+				-1);
+
+			if (const auto* pMat = std::get_if<fastgltf::math::fmat4x4>(&gltfNode.transform))
+			{
+				glm::mat4 mat(1.0f);
+				std::memcpy(&mat[0][0], pMat->data(), sizeof(glm::mat4));
+				outModel.sceneGraph.setLocalMatrix(graphNode, mat);
+			}
+
+			for (size_t child : gltfNode.children)
+			{
+				q.push({ child, static_cast<int32_t>(graphNode) });
+			}
+		}
+	}
+
 	Model Mesh::loadFromFile(const std::string& filePath, Device& device, vk::raii::CommandBuffer& cmdBuffer, Window& window, VmaAllocator allocator)
 	{
 		allVertices.clear();
@@ -130,9 +222,14 @@ namespace VKRENDERER
 
 				if (node.meshIndex.has_value())
 				{
-					for (size_t primIdx : meshToPrimitives[node.meshIndex.value()])
+					const size_t meshIdx = node.meshIndex.value();
+					for (size_t primIdx : meshToPrimitives[meshIdx])
 					{
-						model.renderItems.push_back({ static_cast<uint32_t>(primIdx), worldMat });
+						RenderItem item{};
+						item.primitiveIndex = static_cast<uint32_t>(primIdx);
+						item.nodeIndex = static_cast<uint32_t>(nodeIdx);
+						item.transform = worldMat;
+						model.renderItems.push_back(item);
 					}
 				}
 
@@ -147,6 +244,78 @@ namespace VKRENDERER
 			if (!isChild[i])
 			{
 				applyNodeTransforms(applyNodeTransforms, i, glm::mat4(1.0f));
+			}
+		}
+
+		// ============================================================
+		// 2b. SCENE GRAPH (BFS parent-before-child + RenderItem remap)
+		// ============================================================
+		model.sceneGraph.clear();
+		const auto& gltfAsset = asset.get();
+		std::vector<int32_t> gltfToGraphNode(gltfAsset.nodes.size(), -1);
+
+		std::queue<GlbQueueEntry> q;
+		if (!gltfAsset.scenes.empty())
+		{
+			const size_t sceneIdx = gltfAsset.defaultScene.value_or(0);
+			if (sceneIdx < gltfAsset.scenes.size())
+			{
+				for (size_t rootNode : gltfAsset.scenes[sceneIdx].nodeIndices)
+				{
+					q.push({ rootNode, kInvalidParent });
+				}
+			}
+		}
+		else
+		{
+			for (size_t i = 0; i < gltfAsset.nodes.size(); ++i)
+			{
+				if (!isChild[i])
+					q.push({ i, kInvalidParent });
+			}
+		}
+
+		while (!q.empty())
+		{
+			const GlbQueueEntry entry = q.front();
+			q.pop();
+
+			if (entry.gltfNodeIdx >= gltfAsset.nodes.size())
+				continue;
+
+			const auto& gltfNode = gltfAsset.nodes[entry.gltfNodeIdx];
+			const std::string name = gltfNode.name.empty()
+				? ("Node_" + std::to_string(entry.gltfNodeIdx))
+				: std::string(gltfNode.name);
+
+			const NodeHandle graphIdx = model.sceneGraph.addNode(name, entry.graphParentIdx, extractTRS(gltfNode), -1);
+			gltfToGraphNode[entry.gltfNodeIdx] = static_cast<int32_t>(graphIdx);
+
+			if (const auto* pMat = std::get_if<fastgltf::math::fmat4x4>(&gltfNode.transform))
+			{
+				glm::mat4 m(1.0f);
+				std::memcpy(&m[0][0], pMat->data(), sizeof(glm::mat4));
+				model.sceneGraph.setLocalMatrix(graphIdx, m);
+			}
+
+			for (size_t childIdx : gltfNode.children)
+			{
+				q.push({ childIdx, static_cast<int32_t>(graphIdx) });
+			}
+		}
+
+		for (size_t i = 0; i < model.renderItems.size(); ++i)
+		{
+			auto& item = model.renderItems[i];
+			if (item.nodeIndex < gltfToGraphNode.size() && gltfToGraphNode[item.nodeIndex] >= 0)
+			{
+				const uint32_t mapped = static_cast<uint32_t>(gltfToGraphNode[item.nodeIndex]);
+				item.nodeIndex = mapped;
+				if (mapped < model.sceneGraph.nodeToRenderItem.size() &&
+					model.sceneGraph.nodeToRenderItem[mapped] == -1)
+				{
+					model.sceneGraph.nodeToRenderItem[mapped] = static_cast<int32_t>(i);
+				}
 			}
 		}
 

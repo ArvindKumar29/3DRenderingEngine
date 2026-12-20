@@ -107,6 +107,7 @@ namespace VKRENDERER
 		m_hdrTarget.destroy(allocator);
 		m_shadowMap.destroy(allocator);
 		m_ibl.destroy(allocator);
+		m_debugLines.destroy(allocator);
 
 		// 4. Destroy VMA allocator after all VMA images/buffers are freed
 		if (allocator != nullptr)
@@ -246,11 +247,12 @@ namespace VKRENDERER
 		pipeline.createSyncObjects(device.logicalDevice, static_cast<uint32_t>(window.swapChainImages.size()));
 		ui.init(window, device, vulkanInstance.instance);
 
-		m_ibl.initFromEquirectangular("assets/HDR/shanghai_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
+		m_ibl.initFromEquirectangular("assets/HDR/studio_env.hdr", device, *m_cmdBuffer, window, allocator, "shaders/cubemap.vert.spv", "shaders/equirect_to_cubemap.frag.spv", 512);
 		m_ibl.initSkybox(device, allocator, HDRTarget::HDR_FORMAT, vk::Format::eUndefined, "shaders/cubemap.vert.spv", "shaders/skybox.frag.spv");
 		m_ibl.initIrradiance(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/irradiance.frag.spv", 32);
 		m_ibl.initPrefilter(device, *m_cmdBuffer, allocator, "shaders/cubemap.vert.spv", "shaders/prefilter.frag.spv", 128, 5);
 		m_ibl.initBrdfLut(device, *m_cmdBuffer, allocator, "shaders/fullscreen.vert.spv", "shaders/brdf_lut.frag.spv", 512);
+		m_debugLines.init(device, allocator, HDRTarget::HDR_FORMAT, window.depthFormat, vk::SampleCountFlagBits::e4, "shaders/debug_line.vert.spv", "shaders/debug_line.frag.spv");
 
 		m_shadowMap.init(device, allocator, "shaders/shadow.vert.spv", 2048);
 
@@ -454,7 +456,7 @@ namespace VKRENDERER
 			float dt = time.getDeltaTime();
 
 			inputSystem.updateKeyStates();
-			ui.renderFrame(camera, depthTextureID);
+			ui.renderFrame(camera, depthTextureID, model.sceneGraph, dt);
 			glfwPollEvents();
 			if (inputSystem.isKeyHeld(GLFW_KEY_ESCAPE))
 				glfwSetWindowShouldClose(m_window, true);
@@ -493,6 +495,8 @@ namespace VKRENDERER
 				inputSystem.resetMousePosition();
 			}
 			camera.update();
+			//ui.renderFrame(camera, depthTextureID, model.sceneGraph, dt);
+			//m_sceneHierarchyUI.draw(model.sceneGraph, m_sceneDebugState, dt);
 			renderFrame();
 
 			FrameMark;
@@ -549,7 +553,18 @@ namespace VKRENDERER
 				100.0f);
 			memcpy(sceneUboMapped, &sceneData, sizeof(SceneUBO));
 
-			// 1. Shadow Map Pass
+			model.sceneGraph.updateWorldTransforms(modelMatrix);
+
+			// Keep item.transform mirrored for any legacy readers
+			for (auto& item : model.renderItems)
+			{
+				if (item.nodeIndex < model.sceneGraph.worldMatrices.size())
+				{
+					item.transform = model.sceneGraph.worldMatrices[item.nodeIndex];
+				}
+			}
+
+			// 1. Shadow Map Pass (uses updated world matrices)
 			window.transitionImageLayout(cmdPool.cmdBuffer,
 				m_shadowMap.image,
 				vk::ImageLayout::eUndefined,
@@ -650,6 +665,39 @@ namespace VKRENDERER
 				pipeline,
 				model, descriptorSet, camera.getViewMatrix(),
 				camera.getProjectionMatrix(), modelMatrix, camera);
+
+			if (m_sceneDebugState.selectedNode >= 0)
+			{
+				m_debugLines.appendNodeDebug(
+					model,
+					static_cast<uint32_t>(m_sceneDebugState.selectedNode),
+					m_sceneDebugState.showBounds,
+					m_sceneDebugState.showPivotAxes);
+
+				vk::RenderingAttachmentInfo dbgColor = vk::RenderingAttachmentInfo()
+					.setImageView(**m_msaa.colorImageView)
+					.setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
+					.setLoadOp(vk::AttachmentLoadOp::eLoad)
+					.setStoreOp(vk::AttachmentStoreOp::eStore)
+					.setResolveMode(vk::ResolveModeFlagBits::eAverage)
+					.setResolveImageView(**m_hdrTarget.colorImageView)
+					.setResolveImageLayout(vk::ImageLayout::eColorAttachmentOptimal);
+
+				vk::RenderingAttachmentInfo dbgDepth = vk::RenderingAttachmentInfo()
+					.setImageView(**m_msaa.depthImageView)
+					.setImageLayout(vk::ImageLayout::eDepthAttachmentOptimal)
+					.setLoadOp(vk::AttachmentLoadOp::eLoad)
+					.setStoreOp(vk::AttachmentStoreOp::eDontCare);
+
+				cmdPool.cmdBuffer.beginRendering(vk::RenderingInfo()
+					.setRenderArea(vk::Rect2D(vk::Offset2D(0, 0), window.swapChainExtent))
+					.setLayerCount(1)
+					.setColorAttachments(dbgColor)
+					.setPDepthAttachment(&dbgDepth));
+
+				m_debugLines.uploadAndDraw(cmdPool.cmdBuffer, window.swapChainExtent, sceneData.proj * sceneData.view);
+				cmdPool.cmdBuffer.endRendering();
+			}
 
 			// 5. Resolve/HDR image -> ShaderReadOnly for Bloom + Tone Mapping
 			window.transitionImageLayout(cmdPool.cmdBuffer,

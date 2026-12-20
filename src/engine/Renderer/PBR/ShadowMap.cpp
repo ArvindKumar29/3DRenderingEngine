@@ -220,7 +220,11 @@ namespace VKRENDERER
             if (prim.indexCount == 0)
                 continue;
 
-            glm::mat4 lightSpaceModel = lightSpaceMatrix * (modelMat * item.transform);
+            const glm::mat4 worldMat = (static_cast<size_t>(item.nodeIndex) < model.sceneGraph.worldMatrices.size())
+                ? model.sceneGraph.worldMatrices[static_cast<size_t>(item.nodeIndex)]
+                : (modelMat * item.transform);
+
+            const glm::mat4 lightSpaceModel = lightSpaceMatrix * worldMat;
             cmdBuffer.pushConstants<glm::mat4>(
                 **m_pipelineLayout,
                 vk::ShaderStageFlagBits::eVertex,
