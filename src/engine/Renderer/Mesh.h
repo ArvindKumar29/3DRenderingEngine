@@ -14,17 +14,16 @@
 
 namespace VKRENDERER
 {
-    struct Primitive {
-        uint32_t firstIndex;
-        uint32_t indexCount;
-        int32_t  vertexOffset;
-        glm::mat4 transform = glm::mat4(1.0f);
-        uint32_t textureIndex = 0;
+    struct Primitive
+    {
+        uint32_t firstIndex = 0;
+        uint32_t indexCount = 0;
+        int32_t vertexOffset = 0;
         uint32_t materialIndex = 0;
 
-        glm::vec3 boundsMin{ 0.0f };
-        glm::vec3 boundsMax{ 0.0f };
-    };
+        glm::vec3 boundsMin{ std::numeric_limits<float>::max() };
+        glm::vec3 boundsMax{ std::numeric_limits<float>::lowest() };
+    };;
 
     struct RenderItem
     {

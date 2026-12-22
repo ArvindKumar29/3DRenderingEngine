@@ -495,8 +495,6 @@ namespace VKRENDERER
 				inputSystem.resetMousePosition();
 			}
 			camera.update();
-			//ui.renderFrame(camera, depthTextureID, model.sceneGraph, dt);
-			//m_sceneHierarchyUI.draw(model.sceneGraph, m_sceneDebugState, dt);
 			renderFrame();
 
 			FrameMark;
@@ -540,22 +538,37 @@ namespace VKRENDERER
 		{
 			TracyVkZone(tracyContext, *cmdPool.cmdBuffer, "Main GPU Render Pass");
 
+			const auto& debugState = ui.sceneDebugState;
+			const glm::vec3 lightDir = glm::normalize(glm::vec3(0.5f, 1.0f, 0.3f));
+
 			SceneUBO sceneData{};
 			sceneData.view = camera.getViewMatrix();
 			sceneData.proj = camera.getProjectionMatrix();
-			sceneData.cameraPos = glm::vec4(camera.getPosition(), 1.0f);
+			sceneData.cameraPos = camera.getPosition();
+			sceneData.lightDir = lightDir;
 
 			sceneData.lightSpaceMatrix = ShadowMap::computeLightSpaceMatrix(
-				glm::vec3(0.5f, 1.0f, 0.3f),
+				lightDir,
 				glm::vec3(0.0f),
 				25.0f,
 				1.0f,
 				100.0f);
+
+			uint32_t flags = 0u;
+			if (debugState.enableIBL)           flags |= (1u << 0);
+			if (debugState.enableShadows)       flags |= (1u << 1);
+			if (debugState.enableNormalMapping) flags |= (1u << 2);
+
+			sceneData.featureFlags = flags;
+			sceneData.debugViewMode = static_cast<uint32_t>(debugState.debugViewMode);
+			sceneData.exposure = debugState.exposure;
+			sceneData.iblIntensity = debugState.iblIntensity;
+			sceneData.bloomStrength = debugState.bloomStrength;
+
 			memcpy(sceneUboMapped, &sceneData, sizeof(SceneUBO));
 
 			model.sceneGraph.updateWorldTransforms(modelMatrix);
 
-			// Keep item.transform mirrored for any legacy readers
 			for (auto& item : model.renderItems)
 			{
 				if (item.nodeIndex < model.sceneGraph.worldMatrices.size())
@@ -575,7 +588,10 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
 				vk::ImageAspectFlagBits::eDepth);
 
-			m_shadowMap.render(cmdPool.cmdBuffer, model, modelMatrix, sceneData.lightSpaceMatrix);
+			if (debugState.enableShadows)
+			{
+				m_shadowMap.render(cmdPool.cmdBuffer, model, modelMatrix, sceneData.lightSpaceMatrix);
+			}
 
 			window.transitionImageLayout(cmdPool.cmdBuffer,
 				m_shadowMap.image,
@@ -650,7 +666,10 @@ namespace VKRENDERER
 			vk::Rect2D skyScissor(vk::Offset2D(0, 0), window.swapChainExtent);
 			cmdPool.cmdBuffer.setViewport(0, skyViewport);
 			cmdPool.cmdBuffer.setScissor(0, skyScissor);
-			m_ibl.renderSkybox(cmdPool.cmdBuffer, camera.getViewMatrix(), camera.getProjectionMatrix());
+			if (debugState.enableIBL)
+			{
+				m_ibl.renderSkybox(cmdPool.cmdBuffer, camera.getViewMatrix(), camera.getProjectionMatrix());
+			}
 			cmdPool.cmdBuffer.endRendering();
 
 			// 4. Meshes + Grid into 4x MSAA color (resolved to 1x HDR) + 4x MSAA depth
@@ -664,15 +683,16 @@ namespace VKRENDERER
 				window.swapChainExtent,
 				pipeline,
 				model, descriptorSet, camera.getViewMatrix(),
-				camera.getProjectionMatrix(), modelMatrix, camera);
+				camera.getProjectionMatrix(), modelMatrix, camera,
+				debugState.enableGrid);
 
-			if (m_sceneDebugState.selectedNode >= 0)
+			if (debugState.selectedNode >= 0)
 			{
 				m_debugLines.appendNodeDebug(
 					model,
-					static_cast<uint32_t>(m_sceneDebugState.selectedNode),
-					m_sceneDebugState.showBounds,
-					m_sceneDebugState.showPivotAxes);
+					static_cast<uint32_t>(debugState.selectedNode),
+					debugState.showBounds,
+					debugState.showPivotAxes);
 
 				vk::RenderingAttachmentInfo dbgColor = vk::RenderingAttachmentInfo()
 					.setImageView(**m_msaa.colorImageView)
@@ -710,7 +730,10 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eFragmentShader,
 				vk::ImageAspectFlagBits::eColor);
 
-			m_bloom.render(cmdPool.cmdBuffer, window, window.swapChainExtent, 1.0f, 0.005f);
+			if (debugState.enableBloom)
+			{
+				m_bloom.render(cmdPool.cmdBuffer, window, window.swapChainExtent, 0.5f, 0.012f);
+			}
 
 			// 6. Swapchain image -> ColorAttachmentOptimal for Tone Map + UI
 			window.transitionImageLayout(cmdPool.cmdBuffer,
@@ -723,12 +746,14 @@ namespace VKRENDERER
 				vk::PipelineStageFlagBits2::eColorAttachmentOutput,
 				vk::ImageAspectFlagBits::eColor);
 
+			const uint32_t tonemapFlags = debugState.enableBloom ? 1u : 0u;
 			m_hdrTarget.renderToneMap(
 				cmdPool.cmdBuffer,
 				*window.swapChainImageViews[imageIndex],
 				window.swapChainExtent,
-				1.0f,
-				0.08f);
+				debugState.exposure,
+				debugState.bloomStrength,
+				tonemapFlags);
 
 			// 7. UI Rendering on top of tone-mapped swapchain image (single beginRendering / endRendering)
 			vk::RenderingAttachmentInfo uiColorAttachment = vk::RenderingAttachmentInfo()

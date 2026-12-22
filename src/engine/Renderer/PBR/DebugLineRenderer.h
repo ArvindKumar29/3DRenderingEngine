@@ -20,6 +20,28 @@ namespace VKRENDERER
         glm::vec3 color;
     };
 
+    struct AABB
+    {
+        glm::vec3 min{ 0.0f };
+        glm::vec3 max{ 0.0f };
+    };
+
+    inline AABB transformAABB(const glm::vec3& localMin, const glm::vec3& localMax, const glm::mat4& m)
+    {
+        const glm::vec3 center = 0.5f * (localMin + localMax);
+        const glm::vec3 extents = 0.5f * (localMax - localMin);
+        const glm::vec3 worldCenter = glm::vec3(m * glm::vec4(center, 1.0f));
+
+        const glm::mat3 absMat(
+            glm::abs(glm::vec3(m[0])),
+            glm::abs(glm::vec3(m[1])),
+            glm::abs(glm::vec3(m[2]))
+        );
+        const glm::vec3 worldExtents = absMat * extents;
+
+        return { worldCenter - worldExtents, worldCenter + worldExtents };
+    }
+
     class DebugLineRenderer
     {
     public:

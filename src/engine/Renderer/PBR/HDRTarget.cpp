@@ -2,6 +2,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <array>
+#include <cstdint>
 
 namespace VKRENDERER
 {
@@ -11,6 +12,8 @@ namespace VKRENDERER
 		{
 			float exposure;
 			float bloomStrength;
+			uint32_t flags; // bit 0: enableBloom
+			uint32_t _pad;
 		};
 	}
 
@@ -245,7 +248,8 @@ namespace VKRENDERER
 		vk::ImageView swapchainImageView,
 		vk::Extent2D swapchainExtent,
 		float exposure,
-		float bloomStrength)
+		float bloomStrength,
+		uint32_t flags)
 	{
 		if (!m_pipeline.has_value() || !m_pipelineLayout.has_value() || !m_descSet.has_value())
 			return;
@@ -271,7 +275,7 @@ namespace VKRENDERER
 		cmdBuffer.setScissor(0, sc);
 
 		cmdBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, **m_pipelineLayout, 0, **m_descSet, nullptr);
-		TonemapPC pc{ exposure, bloomStrength };
+		TonemapPC pc{ exposure, bloomStrength, flags, 0u };
 		cmdBuffer.pushConstants<TonemapPC>(**m_pipelineLayout, vk::ShaderStageFlagBits::eFragment, 0, pc);
 		cmdBuffer.draw(3, 1, 0, 0);
 		cmdBuffer.endRendering();

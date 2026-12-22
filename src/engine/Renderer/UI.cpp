@@ -91,6 +91,27 @@ namespace VKRENDERER
 		ImGui::SliderFloat("Camera Sensitivity", &sensitivity, 0.1f, 10.0f);
 		ImGui::SliderFloat("Camera Move Speed", &moveSpeed, 0.1f, 20.0f);
 		ImGui::Separator();
+
+		if (ImGui::CollapsingHeader("PBR & Render Passes", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::Checkbox("IBL (Split-Sum)", &sceneDebugState.enableIBL);
+			ImGui::SameLine();
+			ImGui::Checkbox("Shadows", &sceneDebugState.enableShadows);
+
+			ImGui::Checkbox("Bloom", &sceneDebugState.enableBloom);
+			ImGui::SameLine();
+			ImGui::Checkbox("Infinite Grid", &sceneDebugState.enableGrid);
+
+			ImGui::Checkbox("Normal Maps", &sceneDebugState.enableNormalMapping);
+
+			ImGui::SliderFloat("Exposure", &sceneDebugState.exposure, 0.1f, 5.0f, "%.2f");
+			ImGui::SliderFloat("IBL Intensity", &sceneDebugState.iblIntensity, 0.0f, 3.0f, "%.2f");
+			ImGui::SliderFloat("Bloom Strength", &sceneDebugState.bloomStrength, 0.0f, 5.0f, "%.3f");
+
+			const char* viewModes[] = { "Final", "Albedo", "Normals", "Roughness", "Metallic" };
+			ImGui::Combo("Debug Buffer", &sceneDebugState.debugViewMode, viewModes, IM_ARRAYSIZE(viewModes));
+		}
+
 		ImGui::End();
 
 		sceneHierarchyUI.draw(sceneGraph, sceneDebugState, dt);

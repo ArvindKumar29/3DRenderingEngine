@@ -4,6 +4,10 @@
 const float PI = 3.14159265359;
 const float MAX_REFLECTION_LOD = 4.0; // matches 5 mip levels (0..4)
 
+const uint FLAG_IBL_ENABLED        = 1u << 0;
+const uint FLAG_SHADOWS_ENABLED    = 1u << 1;
+const uint FLAG_NORMAL_MAP_ENABLED = 1u << 2;
+
 struct MaterialData
 {
     vec4 baseColorFactor;
@@ -21,12 +25,20 @@ struct MaterialData
 
 layout(set = 0, binding = 0) uniform sampler2D texArray[];
 
+// Matches VKRENDERER::SceneUBO in vlk.h (std140)
 layout(set = 0, binding = 1) uniform SceneUBO
 {
     mat4 view;
     mat4 proj;
-    vec4 cameraPos;
     mat4 lightSpaceMatrix;
+    vec3 cameraPos;
+    float exposure;
+    vec3 lightDir;
+    float iblIntensity;
+    uint featureFlags;
+    uint debugViewMode;
+    float bloomStrength;
+    float _pad;
 } scene;
 
 layout(set = 0, binding = 2) readonly buffer MaterialBuffer
@@ -108,7 +120,6 @@ float computeShadowPCF(vec4 lightSpacePos, vec3 N, vec3 L)
     vec3 projCoords = lightSpacePos.xyz / max(lightSpacePos.w, 0.0001);
     projCoords.xy = projCoords.xy * 0.5 + 0.5;
 
-    // Outside shadow frustum is lit
     if (projCoords.x < 0.0 || projCoords.x > 1.0 ||
         projCoords.y < 0.0 || projCoords.y > 1.0 ||
         projCoords.z > 1.0 || projCoords.z < 0.0)
@@ -144,18 +155,41 @@ void main()
     float metallic = clamp(mat.metallicFactor * mrSample.b, 0.0, 1.0);
     float roughness = clamp(mat.roughnessFactor * mrSample.g, 0.04, 1.0);
 
-    vec3 normalMapSample = texture(texArray[nonuniformEXT(mat.normalTexIndex)], fragTexCoord).rgb;
     vec3 N = normalize(fragNormal);
-    if (length(normalMapSample) > 0.001)
+    if ((scene.featureFlags & FLAG_NORMAL_MAP_ENABLED) != 0u)
     {
-        N = perturbNormal(N, fragWorldPos, fragTexCoord, normalMapSample, mat.normalScale);
+        vec3 normalMapSample = texture(texArray[nonuniformEXT(mat.normalTexIndex)], fragTexCoord).rgb;
+        if (length(normalMapSample) > 0.001)
+        {
+            N = perturbNormal(N, fragWorldPos, fragTexCoord, normalMapSample, mat.normalScale);
+        }
     }
 
-    vec3 V = normalize(scene.cameraPos.xyz - fragWorldPos);
+    if (scene.debugViewMode == 1u)
+    {
+        outColor = vec4(albedo, alpha);
+        return;
+    }
+    if (scene.debugViewMode == 2u)
+    {
+        outColor = vec4(N * 0.5 + 0.5, 1.0);
+        return;
+    }
+    if (scene.debugViewMode == 3u)
+    {
+        outColor = vec4(vec3(roughness), 1.0);
+        return;
+    }
+    if (scene.debugViewMode == 4u)
+    {
+        outColor = vec4(vec3(metallic), 1.0);
+        return;
+    }
+
+    vec3 V = normalize(scene.cameraPos - fragWorldPos);
     float NdotV = max(dot(N, V), 0.0);
 
-    // Direct directional light (Cook-Torrance BRDF)
-    vec3 L = normalize(vec3(0.5, 1.0, 0.3));
+    vec3 L = length(scene.lightDir) > 0.0001 ? normalize(scene.lightDir) : normalize(vec3(0.5, 1.0, 0.3));
     vec3 H = normalize(V + L);
 
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
@@ -169,27 +203,34 @@ void main()
     vec3 radiance = vec3(1.5);
     vec3 Lo = (kD_direct * albedo / PI + specularDirect) * radiance * NdotL;
 
-    // Image-Based Lighting (Diffuse Irradiance + Prefiltered Specular + BRDF LUT)
-    vec3 F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
-    vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metallic);
+    vec3 ambientIBL = vec3(0.0);
+    if ((scene.featureFlags & FLAG_IBL_ENABLED) != 0u)
+    {
+        vec3 F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+        vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metallic);
 
-    vec3 irradiance = texture(irradianceMap, N).rgb;
-    vec3 diffuseIBL = irradiance * albedo;
+        vec3 irradiance = texture(irradianceMap, N).rgb;
+        vec3 diffuseIBL = irradiance * albedo;
 
-    vec3 R = reflect(-V, N);
-    float lod = roughness * roughness * MAX_REFLECTION_LOD; // smoother perceptual roughness ramp
-    vec3 prefilteredColor = textureLod(prefilterMap, R, lod).rgb;
-    vec2 brdf = texture(brdfLUT, vec2(NdotV, roughness)).rg;
-    vec3 specularIBL = prefilteredColor * (F_ibl * brdf.x + brdf.y);
+        vec3 R = reflect(-V, N);
+        float lod = roughness * roughness * MAX_REFLECTION_LOD;
+        vec3 prefilteredColor = textureLod(prefilterMap, R, lod).rgb;
+        vec2 brdf = texture(brdfLUT, vec2(NdotV, roughness)).rg;
+        vec3 specularIBL = prefilteredColor * (F_ibl * brdf.x + brdf.y);
 
-    float ao = mix(1.0, mrSample.r, mat.aoStrength);
-    const float IBL_INTENSITY = 0.65;
-    vec3 ambientIBL = (kD_ibl * diffuseIBL + specularIBL) * ao * IBL_INTENSITY;
+        float ao = mix(1.0, mrSample.r, mat.aoStrength);
+        ambientIBL = (kD_ibl * diffuseIBL + specularIBL) * ao * scene.iblIntensity;
+    }
 
     vec3 emissive = texture(texArray[nonuniformEXT(mat.emissiveTexIndex)], fragTexCoord).rgb * mat.emissiveFactor;
 
-    float shadow = computeShadowPCF(scene.lightSpaceMatrix * vec4(fragWorldPos, 1.0), N, L);
-    float shadowFactor = mix(0.25, 1.0, shadow);
+    float shadowFactor = 1.0;
+    if ((scene.featureFlags & FLAG_SHADOWS_ENABLED) != 0u)
+    {
+        float shadow = computeShadowPCF(scene.lightSpaceMatrix * vec4(fragWorldPos, 1.0), N, L);
+        shadowFactor = mix(0.25, 1.0, shadow);
+    }
+
     vec3 color = (Lo + ambientIBL * shadowFactor) * shadowFactor + emissive;
     outColor = vec4(color, alpha);
 }

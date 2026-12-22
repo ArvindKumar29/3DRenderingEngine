@@ -29,12 +29,12 @@ namespace VKRENDERER
 
 		float sensitivity = 5.0f;
 		float moveSpeed = 5.0f;
+		SceneDebugState sceneDebugState;
+		SceneHierarchy sceneHierarchyUI;
 
 	private:
 		VkFormat colorAttachmentFormat = VK_FORMAT_UNDEFINED;
 		ImGui_ImplVulkan_PipelineInfo pipelineInfo = {};
 
-		SceneHierarchy sceneHierarchyUI;
-		SceneDebugState sceneDebugState;
 	};
 }

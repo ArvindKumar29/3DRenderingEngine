@@ -40,7 +40,8 @@ namespace VKRENDERER
 		glm::mat4 view,
 		glm::mat4 proj,
 		glm::mat4 modelMat,
-		Camera& camera)
+		Camera& camera,
+		bool enableGrid)
 	{
 		(void)ld;
 		(void)pd;
@@ -111,7 +112,7 @@ namespace VKRENDERER
 			cmdBuffer.drawIndexed(prim.indexCount, 1, prim.firstIndex, prim.vertexOffset, 0);
 		}
 
-		if (*pipeline.gridPipeline != VK_NULL_HANDLE)
+		if (enableGrid && *pipeline.gridPipeline != VK_NULL_HANDLE)
 		{
 			struct GridPushData
 			{

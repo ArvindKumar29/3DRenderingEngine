@@ -96,68 +96,83 @@ namespace VKRENDERER
     void DebugLineRenderer::appendNodeDebug(
         const Model& model,
         uint32_t nodeIndex,
-        bool drawBounds,
-        bool drawAxes,
+        bool showBounds,
+        bool showAxes,
         float axisLength)
     {
         if (nodeIndex >= model.sceneGraph.worldMatrices.size())
             return;
 
-        const glm::mat4& world = model.sceneGraph.worldMatrices[nodeIndex];
+        const glm::mat4& worldMat = model.sceneGraph.worldMatrices[nodeIndex];
 
-        if (drawAxes)
+        if (showAxes)
         {
-            const glm::vec3 origin = glm::vec3(world[3]);
-            const glm::vec3 xDir = glm::vec3(world[0]);
-            const glm::vec3 yDir = glm::vec3(world[1]);
-            const glm::vec3 zDir = glm::vec3(world[2]);
+            const glm::vec3 origin(worldMat[3]);
+            const glm::vec3 xDir(worldMat[0]);
+            const glm::vec3 yDir(worldMat[1]);
+            const glm::vec3 zDir(worldMat[2]);
 
-            const glm::vec3 xAxis = (glm::length(xDir) > 1e-5f) ? glm::normalize(xDir) * axisLength : glm::vec3(axisLength, 0.0f, 0.0f);
-            const glm::vec3 yAxis = (glm::length(yDir) > 1e-5f) ? glm::normalize(yDir) * axisLength : glm::vec3(0.0f, axisLength, 0.0f);
-            const glm::vec3 zAxis = (glm::length(zDir) > 1e-5f) ? glm::normalize(zDir) * axisLength : glm::vec3(0.0f, 0.0f, axisLength);
+            const glm::vec3 xAxis = glm::length(xDir) > 1e-5f ? glm::normalize(xDir) * axisLength : glm::vec3(axisLength, 0.0f, 0.0f);
+            const glm::vec3 yAxis = glm::length(yDir) > 1e-5f ? glm::normalize(yDir) * axisLength : glm::vec3(0.0f, axisLength, 0.0f);
+            const glm::vec3 zAxis = glm::length(zDir) > 1e-5f ? glm::normalize(zDir) * axisLength : glm::vec3(0.0f, 0.0f, axisLength);
 
-            m_vertices.push_back({ origin,{ 1.0f, 0.1f, 0.1f } });
-            m_vertices.push_back({ origin + xAxis,{ 1.0f, 0.1f, 0.1f } });
+            m_vertices.push_back({ origin, glm::vec3(1.0f, 0.1f, 0.1f) });
+            m_vertices.push_back({ origin + xAxis, glm::vec3(1.0f, 0.1f, 0.1f) });
 
-            m_vertices.push_back({ origin,{ 0.1f, 1.0f, 0.1f } });
-            m_vertices.push_back({ origin + yAxis,{ 0.1f, 1.0f, 0.1f } });
+            m_vertices.push_back({ origin, glm::vec3(0.1f, 1.0f, 0.1f) });
+            m_vertices.push_back({ origin + yAxis, glm::vec3(0.1f, 1.0f, 0.1f) });
 
-            m_vertices.push_back({ origin,{ 0.2f, 0.5f, 1.0f } });
-            m_vertices.push_back({ origin + zAxis,{ 0.2f, 0.5f, 1.0f } });
+            m_vertices.push_back({ origin, glm::vec3(0.2f, 0.5f, 1.0f) });
+            m_vertices.push_back({ origin + zAxis, glm::vec3(0.2f, 0.5f, 1.0f) });
         }
 
-        if (drawBounds && nodeIndex < model.sceneGraph.nodeToRenderItem.size())
+        if (showBounds)
         {
-            const int32_t itemIdx = model.sceneGraph.nodeToRenderItem[nodeIndex];
-            if (itemIdx >= 0 && static_cast<size_t>(itemIdx) < model.renderItems.size())
+            bool hasBounds = false;
+            AABB nodeBox{};
+
+            for (const auto& item : model.renderItems)
             {
-                const auto& item = model.renderItems[static_cast<size_t>(itemIdx)];
-                const glm::vec3 mn = item.boundsMin;
-                const glm::vec3 mx = item.boundsMax;
+                if (item.nodeIndex != nodeIndex || item.primitiveIndex >= model.primitives.size())
+                    continue;
 
-                if (mn != mx)
+                const auto& prim = model.primitives[item.primitiveIndex];
+                const AABB worldPrimBox = transformAABB(prim.boundsMin, prim.boundsMax, worldMat);
+
+                if (!hasBounds)
                 {
-                    const std::array<glm::vec3, 8> corners = {
-                        glm::vec3(mn.x, mn.y, mn.z), glm::vec3(mx.x, mn.y, mn.z),
-                        glm::vec3(mx.x, mx.y, mn.z), glm::vec3(mn.x, mx.y, mn.z),
-                        glm::vec3(mn.x, mn.y, mx.z), glm::vec3(mx.x, mn.y, mx.z),
-                        glm::vec3(mx.x, mx.y, mx.z), glm::vec3(mn.x, mx.y, mx.z)
-                    };
+                    nodeBox = worldPrimBox;
+                    hasBounds = true;
+                }
+                else
+                {
+                    nodeBox.min = glm::min(nodeBox.min, worldPrimBox.min);
+                    nodeBox.max = glm::max(nodeBox.max, worldPrimBox.max);
+                }
+            }
 
-                    static constexpr std::array<std::pair<int, int>, 12> edges = { {
-                        { 0,1 },{ 1,2 },{ 2,3 },{ 3,0 },
-                        { 4,5 },{ 5,6 },{ 6,7 },{ 7,4 },
-                        { 0,4 },{ 1,5 },{ 2,6 },{ 3,7 }
-                    } };
+            if (hasBounds)
+            {
+                const glm::vec3 mn = nodeBox.min;
+                const glm::vec3 mx = nodeBox.max;
+                const glm::vec3 corners[8] = {
+                    { mn.x, mn.y, mn.z },{ mx.x, mn.y, mn.z },
+                    { mx.x, mx.y, mn.z },{ mn.x, mx.y, mn.z },
+                    { mn.x, mn.y, mx.z },{ mx.x, mn.y, mx.z },
+                    { mx.x, mx.y, mx.z },{ mn.x, mx.y, mx.z }
+                };
 
-                    const glm::vec3 boxColor{ 1.0f, 0.85f, 0.15f };
-                    for (const auto& [a, b] : edges)
-                    {
-                        const glm::vec3 wa = glm::vec3(world * glm::vec4(corners[a], 1.0f));
-                        const glm::vec3 wb = glm::vec3(world * glm::vec4(corners[b], 1.0f));
-                        m_vertices.push_back({ wa, boxColor });
-                        m_vertices.push_back({ wb, boxColor });
-                    }
+                static constexpr int edges[12][2] = {
+                    { 0,1 },{ 1,2 },{ 2,3 },{ 3,0 },
+                    { 4,5 },{ 5,6 },{ 6,7 },{ 7,4 },
+                    { 0,4 },{ 1,5 },{ 2,6 },{ 3,7 }
+                };
+
+                const glm::vec3 boxColor(1.0f, 0.85f, 0.1f);
+                for (const auto& [a, b] : edges)
+                {
+                    m_vertices.push_back({ corners[a], boxColor });
+                    m_vertices.push_back({ corners[b], boxColor });
                 }
             }
         }

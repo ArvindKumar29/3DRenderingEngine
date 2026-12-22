@@ -34,6 +34,7 @@ namespace VKRENDERER
 			glm::mat4 view,
 			glm::mat4 proj,
 			glm::mat4 modelMat,
-			Camera& camera);
+			Camera& camera,
+			bool enableGrid = true);
 	};
 }

@@ -59,4 +59,5 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 * \[ ] Temporal anti-aliasing
 * \[ ] Custom work-stealing job scheduler
 * \[ ] Ray queries for shadows or ambient occlusion
+* \[ ] Advance PBR extensions like clearcoat, sheen, iridescence, volume and transmission etc.
 

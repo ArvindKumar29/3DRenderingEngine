@@ -36,8 +36,9 @@ namespace VKRENDERER
 			vk::raii::CommandBuffer& cmdBuffer,
 			vk::ImageView swapchainImageView,
 			vk::Extent2D swapchainExtent,
-			float exposure = 1.0f,
-			float bloomStrength = 0.04f);
+			float exposure,
+			float bloomStrength,
+			uint32_t flags);
 
 		void destroy(VmaAllocator allocator);
 

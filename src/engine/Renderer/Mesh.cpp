@@ -149,7 +149,17 @@ namespace VKRENDERER
 						localVerts.resize(posAccessor.count);
 						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset.get(), posAccessor, [&](fastgltf::math::fvec3 pos, size_t i) {
 							localVerts[i].pos = glm::vec3(pos.x(), pos.y(), pos.z());
+							prim.boundsMin = glm::min(prim.boundsMin, localVerts[i].pos);
+							prim.boundsMax = glm::max(prim.boundsMax, localVerts[i].pos);
 							});
+					}
+
+					if (prim.boundsMin.x > prim.boundsMax.x ||
+						prim.boundsMin.y > prim.boundsMax.y ||
+						prim.boundsMin.z > prim.boundsMax.z)
+					{
+						prim.boundsMin = glm::vec3(0.0f);
+						prim.boundsMax = glm::vec3(0.0f);
 					}
 
 					const auto* normAttr = primitive.findAttribute("NORMAL");
@@ -437,6 +447,12 @@ namespace VKRENDERER
 				gltfMat.emissiveFactor[1],
 				gltfMat.emissiveFactor[2]
 			);
+
+			mat.emissiveFactor = glm::vec3(
+				gltfMat.emissiveFactor[0],
+				gltfMat.emissiveFactor[1],
+				gltfMat.emissiveFactor[2]
+			);
 			mat.normalScale = gltfMat.normalTexture.has_value()
 				? gltfMat.normalTexture->scale
 				: 1.0f;
@@ -450,13 +466,13 @@ namespace VKRENDERER
 			model.materials.push_back(mat);
 		}
 
-		for (auto& prim : model.primitives)
-		{
-			if (prim.materialIndex < model.materials.size())
-			{
-				prim.textureIndex = model.materials[prim.materialIndex].albedoTexIndex;
-			}
-		}
+		//for (auto& prim : model.primitives)
+		//{
+		//	if (prim.materialIndex < model.materials.size())
+		//	{
+		//		prim.textureIndex = model.materials[prim.materialIndex].albedoTexIndex;
+		//	}
+		//}
 
 		return model;
 	}

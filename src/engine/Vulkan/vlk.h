@@ -39,12 +39,19 @@
 
 namespace VKRENDERER
 {
-	struct alignas(16) SceneUBO
+	struct SceneUBO
 	{
-		glm::mat4 view;				// 64 bytes (offset 0)
-		glm::mat4 proj;				// 64 bytes (offset 64)
-		glm::vec4 cameraPos;		// 16 bytes (offset 128) -> xyz = camera pos, w = padding
-		glm::mat4 lightSpaceMatrix; // 64 bytes (offset 144)
+		glm::mat4 view;
+		glm::mat4 proj;
+		glm::mat4 lightSpaceMatrix;
+		glm::vec3 cameraPos;
+		float exposure;
+		glm::vec3 lightDir;
+		float iblIntensity;
+		uint32_t featureFlags; // bit0: IBL, bit1: Shadows, bit2: NormalMap
+		uint32_t debugViewMode;
+		float bloomStrength;
+		float _pad;
 	};
 
 	class vlk

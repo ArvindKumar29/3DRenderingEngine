@@ -20,7 +20,7 @@ vec3 karisAverage(vec3 col)
 
 void main()
 {
-    vec2 srcTexelSize = 1.0 / pc.srcResolution;
+    vec2 srcTexelSize = 1.0 / max(pc.srcResolution, vec2(1.0));
     float x = srcTexelSize.x;
     float y = srcTexelSize.y;
 
@@ -43,24 +43,31 @@ void main()
     vec3 m = texture(srcTexture, vec2(inUV.x + x, inUV.y - y)).rgb;
 
     vec3 result = vec3(0.0);
+
     if (pc.mipLevel == 0)
     {
-        // Soft threshold on first mip to extract bright regions + reduce fireflies
         vec3 g0 = (a + b + d + e) * 0.25;
         vec3 g1 = (b + c + e + f) * 0.25;
         vec3 g2 = (d + e + g + h) * 0.25;
         vec3 g3 = (e + f + h + i) * 0.25;
         vec3 g4 = (j + k + l + m) * 0.25;
 
-        result = karisAverage(g0) * 0.125 +
-                 karisAverage(g1) * 0.125 +
-                 karisAverage(g2) * 0.125 +
-                 karisAverage(g3) * 0.125 +
-                 karisAverage(g4) * 0.5;
+        // Anti-flicker weights without crushing HDR energy into near-zero
+        vec3 weighted = g0 * 0.125 + g1 * 0.125 + g2 * 0.125 + g3 * 0.125 + g4 * 0.5;
+        vec3 karis = karisAverage(g0) * 0.125 +
+                     karisAverage(g1) * 0.125 +
+                     karisAverage(g2) * 0.125 +
+                     karisAverage(g3) * 0.125 +
+                     karisAverage(g4) * 0.5;
 
-        float brightness = max(result.r, max(result.g, result.b));
-        float soft = max(brightness - pc.threshold, 0.0);
-        result *= (soft / max(brightness, 0.0001));
+        float brightness = max(weighted.r, max(weighted.g, weighted.b));
+        float knee = max(pc.threshold * 0.5, 0.0001);
+        float soft = clamp(brightness - pc.threshold + knee, 0.0, 2.0 * knee);
+        soft = (soft * soft) / (4.0 * knee + 0.00001);
+        float contribution = max(soft, brightness - pc.threshold);
+        float weight = contribution / max(brightness, 0.0001);
+
+        result = mix(weighted, karis, 0.35) * weight;
     }
     else
     {
