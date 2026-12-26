@@ -24,6 +24,7 @@
 #include "../Renderer/Texture.h"
 #include "../Renderer/UI.h"
 #include "../Renderer/Mesh.h"
+#include "../Renderer/Frustum.h"
 #include "../Time.h"
 #include "vma.h"
 
@@ -109,6 +110,10 @@ namespace VKRENDERER
 		SceneHierarchy m_sceneHierarchyUI;
 		SceneDebugState m_sceneDebugState;
 		DebugLineRenderer m_debugLines;
+
+		bool m_freezeFrustum{ false };
+		glm::mat4 m_frozenViewProj{ 1.0f };
+		CullStats m_lastCullState{};
 
 		struct pushConstantData
 		{

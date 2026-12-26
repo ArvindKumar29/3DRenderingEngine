@@ -70,6 +70,8 @@ namespace VKRENDERER
 
         void destroy(VmaAllocator allocator);
 
+        void appendFrustum(const glm::mat4& invViewProj, const glm::vec3& color);
+
     private:
         std::vector<DebugLineVertex> m_vertices;
         VkBuffer m_vb = VK_NULL_HANDLE;
@@ -78,5 +80,7 @@ namespace VKRENDERER
 
         std::optional<vk::raii::PipelineLayout> m_layout;
         std::optional<vk::raii::Pipeline> m_pipeline;
+
+        void addLine(const glm::vec3& start, const glm::vec3& end, const glm::vec3& color);
     };
 }

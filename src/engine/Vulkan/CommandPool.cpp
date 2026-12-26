@@ -41,8 +41,12 @@ namespace VKRENDERER
 		glm::mat4 proj,
 		glm::mat4 modelMat,
 		Camera& camera,
-		bool enableGrid)
+		bool enableGrid,
+		const std::vector<uint8_t>& visibilityMask,
+		bool enableFrustumCulling)
 	{
+		ZoneScopedN("Record Main Draw Calls");
+
 		(void)ld;
 		(void)pd;
 
@@ -92,8 +96,15 @@ namespace VKRENDERER
 			nullptr
 		);
 
-		for (const auto& item : model.renderItems)
+		for (size_t i = 0; i < model.renderItems.size(); ++i)
 		{
+			const auto& item = model.renderItems[i];
+
+			if (enableFrustumCulling && !visibilityMask.empty())
+			{
+				if (i < visibilityMask.size() && visibilityMask[i] == 0)
+					continue;
+			}
 			if (item.primitiveIndex >= model.primitives.size())
 				continue;
 

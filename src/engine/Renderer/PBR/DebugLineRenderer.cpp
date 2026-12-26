@@ -93,6 +93,50 @@ namespace VKRENDERER
             .setPMultisampleState(&ms).setPColorBlendState(&cb).setPDynamicState(&dyn).setLayout(**m_layout));
     }
 
+    void DebugLineRenderer::appendFrustum(const glm::mat4& invViewProj, const glm::vec3& color)
+    {
+        const glm::vec3 ndcCorners[8] = {
+            { -1.f, -1.f, 0.f },{ 1.f, -1.f, 0.f },{ 1.f,  1.f, 0.f },{ -1.f,  1.f, 0.f },
+            { -1.f, -1.f, 1.f },{ 1.f, -1.f, 1.f },{ 1.f,  1.f, 1.f },{ -1.f,  1.f, 1.f }
+        };
+
+        glm::vec3 w[8];
+        for (int i = 0; i < 8; ++i)
+        {
+            glm::vec4 p = invViewProj * glm::vec4(ndcCorners[i], 1.0f);
+            w[i] = glm::vec3(p) / p.w;
+        }
+
+        // Visual-only cap so the far plane stays visible in small scenes
+        constexpr float maxVisualDepth = 15.0f;
+        for (int i = 0; i < 4; ++i)
+        {
+            glm::vec3 ray = w[i + 4] - w[i];
+            float len = glm::length(ray);
+            if (len > maxVisualDepth)
+            {
+                w[i + 4] = w[i] + (ray / len) * maxVisualDepth;
+            }
+        }
+
+        for (int i = 0; i < 4; ++i)
+        {
+            int next = (i + 1) % 4;
+            addLine(w[i], w[next], color);
+            addLine(w[i + 4], w[next + 4], color);
+            addLine(w[i], w[i + 4], color);
+        }
+    }
+
+    void DebugLineRenderer::addLine(const glm::vec3& start, const glm::vec3& end, const glm::vec3& color)
+    {
+        if (m_vertices.size() + 2 > MAX_VERTICES)
+            return;
+
+        m_vertices.push_back(DebugLineVertex{ start, color });
+        m_vertices.push_back(DebugLineVertex{ end, color });
+    }
+
     void DebugLineRenderer::appendNodeDebug(
         const Model& model,
         uint32_t nodeIndex,

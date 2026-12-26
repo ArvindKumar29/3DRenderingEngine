@@ -1,5 +1,10 @@
 #pragma once
+
 #include <vulkan/vulkan_raii.hpp>
+
+#define TRACY_VK_USE_SYMBOL_TABLE
+#include <tracy/TracyVulkan.hpp>
+
 #include <spdlog/spdlog.h>
 #include "../Renderer/Buffers.h"
 #include "../Renderer/Mesh.h"
@@ -7,6 +12,7 @@
 #include "Pipeline.h"
 #include <imgui.h>
 #include <imgui_impl_vulkan.h>
+
 
 namespace VKRENDERER
 {
@@ -35,6 +41,8 @@ namespace VKRENDERER
 			glm::mat4 proj,
 			glm::mat4 modelMat,
 			Camera& camera,
-			bool enableGrid = true);
+			bool enableGrid = true,
+			const std::vector<uint8_t>& visibilityMask = {},
+			bool enableFrustumCulling = true);
 	};
 }

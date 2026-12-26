@@ -74,7 +74,7 @@ namespace VKRENDERER
 		}
 	}
 
-	void UI::renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID, SceneGraph& sceneGraph, float dt)
+	void UI::renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID, SceneGraph& sceneGraph, float dt, const CullStats& cullStats, bool isFrustumFrozen)
 	{
 		ImGui_ImplVulkan_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
@@ -110,6 +110,14 @@ namespace VKRENDERER
 
 			const char* viewModes[] = { "Final", "Albedo", "Normals", "Roughness", "Metallic" };
 			ImGui::Combo("Debug Buffer", &sceneDebugState.debugViewMode, viewModes, IM_ARRAYSIZE(viewModes));
+		}
+
+		if (ImGui::CollapsingHeader("Frustum Culling", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::Checkbox("Enable Frustum Culling", &enableFrustumCulling);
+			ImGui::Text("Mode: %s (Press F)", isFrustumFrozen ? "FROZEN" : "Live");
+			ImGui::Text("Total: %u | Visible: %u | Culled: %u",
+				cullStats.totalItems, cullStats.visibleItems, cullStats.culledItems);
 		}
 
 		ImGui::End();

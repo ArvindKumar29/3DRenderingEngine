@@ -14,6 +14,7 @@
 #include "Camera.h"
 #include "SceneGraph.h"
 #include "SceneHierarchy.h"
+#include "Frustum.h"
 
 namespace VKRENDERER
 {
@@ -23,7 +24,7 @@ namespace VKRENDERER
 		UI();
 		~UI();
 		void init(Window& window, Device& device, vk::raii::Instance& instance);
-		void renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID, SceneGraph& sceneGraph, float dt);
+		void renderFrame(Camera& camera, vk::DescriptorSet& depthTextureID, SceneGraph& sceneGraph, float dt, const CullStats& cullStats, bool isFrustumFrozen);
 
 		vk::raii::DescriptorPool pool = nullptr;
 
@@ -31,6 +32,7 @@ namespace VKRENDERER
 		float moveSpeed = 5.0f;
 		SceneDebugState sceneDebugState;
 		SceneHierarchy sceneHierarchyUI;
+		bool enableFrustumCulling = true;
 
 	private:
 		VkFormat colorAttachmentFormat = VK_FORMAT_UNDEFINED;

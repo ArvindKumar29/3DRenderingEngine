@@ -456,7 +456,7 @@ namespace VKRENDERER
 			float dt = time.getDeltaTime();
 
 			inputSystem.updateKeyStates();
-			ui.renderFrame(camera, depthTextureID, model.sceneGraph, dt);
+			ui.renderFrame(camera, depthTextureID, model.sceneGraph, dt, m_lastCullState, m_freezeFrustum);
 			glfwPollEvents();
 			if (inputSystem.isKeyHeld(GLFW_KEY_ESCAPE))
 				glfwSetWindowShouldClose(m_window, true);
@@ -541,9 +541,13 @@ namespace VKRENDERER
 			const auto& debugState = ui.sceneDebugState;
 			const glm::vec3 lightDir = glm::normalize(glm::vec3(0.5f, 1.0f, 0.3f));
 
+			const glm::mat4 liveView = camera.getViewMatrix();
+			const glm::mat4 liveProj = camera.getProjectionMatrix();
+			const glm::mat4 liveVP = liveProj * liveView;
+
 			SceneUBO sceneData{};
-			sceneData.view = camera.getViewMatrix();
-			sceneData.proj = camera.getProjectionMatrix();
+			sceneData.view = liveView;
+			sceneData.proj = liveProj;
 			sceneData.cameraPos = camera.getPosition();
 			sceneData.lightDir = lightDir;
 
@@ -576,6 +580,60 @@ namespace VKRENDERER
 					item.transform = model.sceneGraph.worldMatrices[item.nodeIndex];
 				}
 			}
+
+			// Optional hotkey toggle (F) to freeze/unfreeze frustum snapshot
+			static bool prevFreezeKey = false;
+			const bool currFreezeKey = glfwGetKey(m_window, GLFW_KEY_F) == GLFW_PRESS;
+			if (currFreezeKey && !prevFreezeKey)
+			{
+				m_freezeFrustum = !m_freezeFrustum;
+				if (m_freezeFrustum)
+				{
+					m_frozenViewProj = liveVP;
+				}
+			}
+			prevFreezeKey = currFreezeKey;
+
+			const glm::mat4 cullVP = m_freezeFrustum ? m_frozenViewProj : liveVP;
+			const Frustum cullFrustum = Frustum::fromViewProj(cullVP);
+
+			std::vector<uint8_t> visibilityMask(model.renderItems.size(), 0);
+
+			CullStats cullStats{};
+			cullStats.totalItems = static_cast<uint32_t>(model.renderItems.size());
+			{
+				ZoneScopedN("CPU Frustum Culling");
+				for (size_t i = 0; i < model.renderItems.size(); ++i)
+				{
+					const auto& item = model.renderItems[i];
+					if (item.primitiveIndex < model.primitives.size())
+					{
+						const auto& prim = model.primitives[item.primitiveIndex];
+						const glm::vec3 localCenter = 0.5f * (prim.boundsMin + prim.boundsMax);
+						const glm::vec3 localExtents = 0.5f * (prim.boundsMax - prim.boundsMin);
+						const glm::vec3 worldCenter = glm::vec3(item.transform * glm::vec4(localCenter, 1.0f));
+						const glm::mat3 absMat(
+							glm::abs(glm::vec3(item.transform[0])),
+							glm::abs(glm::vec3(item.transform[1])),
+							glm::abs(glm::vec3(item.transform[2]))
+						);
+						const glm::vec3 worldExtents = absMat * localExtents;
+						const AABB worldBox{ worldCenter - worldExtents, worldCenter + worldExtents };
+						if (!ui.enableFrustumCulling || cullFrustum.intersectsAABB(worldBox))
+						{
+							visibilityMask[i] = 1;
+							cullStats.visibleItems++;
+						}
+						else
+						{
+							cullStats.culledItems++;
+						}
+					}
+				}
+			}
+			m_lastCullState = cullStats;
+			TracyPlot("Cull/Visible Items", static_cast<int64_t>(m_lastCullState.visibleItems));
+			TracyPlot("Cull/Culled Items", static_cast<int64_t>(m_lastCullState.culledItems));
 
 			// 1. Shadow Map Pass (uses updated world matrices)
 			window.transitionImageLayout(cmdPool.cmdBuffer,
@@ -668,7 +726,7 @@ namespace VKRENDERER
 			cmdPool.cmdBuffer.setScissor(0, skyScissor);
 			if (debugState.enableIBL)
 			{
-				m_ibl.renderSkybox(cmdPool.cmdBuffer, camera.getViewMatrix(), camera.getProjectionMatrix());
+				m_ibl.renderSkybox(cmdPool.cmdBuffer, liveView, liveProj);
 			}
 			cmdPool.cmdBuffer.endRendering();
 
@@ -682,17 +740,26 @@ namespace VKRENDERER
 				**m_msaa.depthImageView,
 				window.swapChainExtent,
 				pipeline,
-				model, descriptorSet, camera.getViewMatrix(),
-				camera.getProjectionMatrix(), modelMatrix, camera,
-				debugState.enableGrid);
+				model, descriptorSet, liveView,
+				liveProj, modelMatrix, camera,
+				debugState.enableGrid, visibilityMask, 
+				ui.enableFrustumCulling);
 
-			if (debugState.selectedNode >= 0)
+			if (debugState.selectedNode >= 0 || m_freezeFrustum)
 			{
-				m_debugLines.appendNodeDebug(
-					model,
-					static_cast<uint32_t>(debugState.selectedNode),
-					debugState.showBounds,
-					debugState.showPivotAxes);
+				if (debugState.selectedNode >= 0)
+				{
+					m_debugLines.appendNodeDebug(
+						model,
+						static_cast<uint32_t>(debugState.selectedNode),
+						debugState.showBounds,
+						debugState.showPivotAxes);
+				}
+
+				if (m_freezeFrustum)
+				{
+					m_debugLines.appendFrustum(glm::inverse(m_frozenViewProj), glm::vec3(1.0f, 0.85f, 0.1f));
+				}
 
 				vk::RenderingAttachmentInfo dbgColor = vk::RenderingAttachmentInfo()
 					.setImageView(**m_msaa.colorImageView)
@@ -715,7 +782,7 @@ namespace VKRENDERER
 					.setColorAttachments(dbgColor)
 					.setPDepthAttachment(&dbgDepth));
 
-				m_debugLines.uploadAndDraw(cmdPool.cmdBuffer, window.swapChainExtent, sceneData.proj * sceneData.view);
+				m_debugLines.uploadAndDraw(cmdPool.cmdBuffer, window.swapChainExtent, liveVP);
 				cmdPool.cmdBuffer.endRendering();
 			}
 

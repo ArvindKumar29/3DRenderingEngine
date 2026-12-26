@@ -57,6 +57,8 @@ Low-level Vulkan systems (`Instance`, `ValidationLayers`, `Window`, `Device`, `P
 
 Below is a diagram of the engine's architecture and data flow up to milestone 3.
 
+<img src="docs/media/Architecture Diagram.png" alt="Architecture Diagram"/>
+
 ## Goals
 
 * Learn modern Vulkan (dynamic rendering, synchronization2, descriptor indexing) by writing my own rendering backend instead of relying on a pre-built engine.
