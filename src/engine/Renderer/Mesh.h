@@ -1,19 +1,29 @@
 #pragma once
+
+#include <fastgltf/core.hpp>
+#include <fastgltf/tools.hpp>
+#include <fastgltf/glm_element_traits.hpp>
+#include <meshoptimizer.h>
+#include <glm/gtc/type_ptr.hpp>
+
 #include "Buffers.h"
 #include "Vertex.h"
 #include "Texture.h"
 #include "SceneHierarchy.h"
 #include "SceneGraph.h"
 #include "../Vulkan/Window.h"
-#include <fastgltf/core.hpp>
-#include <fastgltf/tools.hpp>
-#include <fastgltf/glm_element_traits.hpp>
-#include <glm/gtc/type_ptr.hpp>
 
 #include "PBR/Material.h"
 
 namespace VKRENDERER
 {
+    struct MeshLOD
+    {
+        uint32_t firstIndex = 0;
+        uint32_t indexCount = 0;
+        float error = 0.0f;
+    };
+
     struct Primitive
     {
         uint32_t firstIndex = 0;
@@ -23,6 +33,10 @@ namespace VKRENDERER
 
         glm::vec3 boundsMin{ std::numeric_limits<float>::max() };
         glm::vec3 boundsMax{ std::numeric_limits<float>::lowest() };
+
+        static constexpr uint32_t MAX_LODS = 4;
+        std::array<MeshLOD, MAX_LODS> lods{};
+        uint32_t lodCount = 1;
     };;
 
     struct RenderItem

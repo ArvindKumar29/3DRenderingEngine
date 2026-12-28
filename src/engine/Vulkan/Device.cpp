@@ -109,8 +109,13 @@ namespace VKRENDERER
 			.setShaderDrawParameters(vk::True)
 			.setPNext(&vk12Features);
 
+		vk::PhysicalDeviceFeatures deviceFeatures{};
+		deviceFeatures.multiDrawIndirect = vk::True;
+		deviceFeatures.drawIndirectFirstInstance = vk::True;
+
 		vk::DeviceCreateInfo deviceCreateInfo = vk::DeviceCreateInfo()
 			.setPNext(&vk11Features)
+			.setPEnabledFeatures(&deviceFeatures)
 			.setQueueCreateInfoCount(1)
 			.setPQueueCreateInfos(&deviceQueueCreateInfo)
 			.setEnabledExtensionCount(static_cast<uint32_t>(requiredDeviceExtensions.size()))

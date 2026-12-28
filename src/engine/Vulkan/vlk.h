@@ -55,6 +55,13 @@ namespace VKRENDERER
 		float _pad;
 	};
 
+	struct ObjectData
+	{
+		glm::mat4 model;
+		uint32_t materialIndex;
+		uint32_t _pad[3];
+	};
+
 	class vlk
 	{
 	public:
@@ -137,5 +144,18 @@ namespace VKRENDERER
 		VkBuffer sceneUboBuffer = VK_NULL_HANDLE;
 		VmaAllocation sceneUboAllocation = nullptr;
 		void* sceneUboMapped = nullptr;
+
+		// Indirec Rendering
+		static constexpr uint32_t MAX_INDIRECT_DRAWS = 4096;
+
+		VkBuffer objectBuffer = VK_NULL_HANDLE;
+		VmaAllocation objectAllocation = nullptr;
+		void* objectMapped = nullptr;
+
+		VkBuffer indirectBuffer = VK_NULL_HANDLE;
+		VmaAllocation indirectAllocation = nullptr;
+		void* indirectMapped = nullptr;
+
+		uint32_t m_indirectDrawCount = 0;
 	};
 }

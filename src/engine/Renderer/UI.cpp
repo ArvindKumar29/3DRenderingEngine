@@ -119,7 +119,11 @@ namespace VKRENDERER
 			ImGui::Text("Total: %u | Visible: %u | Culled: %u",
 				cullStats.totalItems, cullStats.visibleItems, cullStats.culledItems);
 		}
-
+		
+		ImGui::Checkbox("Enable LOD", &enableLOD);
+		ImGui::SliderInt("Force LOD (-1 = Auto)", &forceLOD, -1, 3);
+		ImGui::Text("Triangles Rendered: %u", renderedTriangles);
+		
 		ImGui::End();
 
 		sceneHierarchyUI.draw(sceneGraph, sceneDebugState, dt);

@@ -42,13 +42,16 @@ namespace VKRENDERER
 		glm::mat4 modelMat,
 		Camera& camera,
 		bool enableGrid,
-		const std::vector<uint8_t>& visibilityMask,
+		vk::Buffer indirectBuffer,
+		uint32_t indirectDrawCount,
 		bool enableFrustumCulling)
 	{
 		ZoneScopedN("Record Main Draw Calls");
 
 		(void)ld;
 		(void)pd;
+		(void)modelMat;
+		(void)enableFrustumCulling;
 
 		vk::ClearValue clearColor;
 		clearColor.color = vk::ClearColorValue(std::array<float, 4>{0.05f, 0.05f, 0.05f, 1.0f});
@@ -96,32 +99,16 @@ namespace VKRENDERER
 			nullptr
 		);
 
-		for (size_t i = 0; i < model.renderItems.size(); ++i)
+		if (indirectDrawCount > 0)
 		{
-			const auto& item = model.renderItems[i];
-
-			if (enableFrustumCulling && !visibilityMask.empty())
-			{
-				if (i < visibilityMask.size() && visibilityMask[i] == 0)
-					continue;
-			}
-			if (item.primitiveIndex >= model.primitives.size())
-				continue;
-
-			const auto& prim = model.primitives[item.primitiveIndex];
-			if (prim.indexCount == 0)
-				continue;
-
-			const glm::mat4 finalModel = (static_cast<size_t>(item.nodeIndex) < model.sceneGraph.worldMatrices.size())
-				? model.sceneGraph.worldMatrices[static_cast<size_t>(item.nodeIndex)]
-				: (modelMat * item.transform);
-
-			const uint32_t matIndex = prim.materialIndex;
-
-			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &finalModel);
-			cmdBuffer.pushConstants(*pipeline.graphicsPipeLineLayout, vk::ShaderStageFlagBits::eVertex, sizeof(glm::mat4), sizeof(uint32_t), &matIndex);
-			cmdBuffer.drawIndexed(prim.indexCount, 1, prim.firstIndex, prim.vertexOffset, 0);
+			cmdBuffer.drawIndexedIndirect(
+				indirectBuffer,
+				0,
+				indirectDrawCount,
+				sizeof(VkDrawIndexedIndirectCommand)
+			);
 		}
+
 
 		if (enableGrid && *pipeline.gridPipeline != VK_NULL_HANDLE)
 		{

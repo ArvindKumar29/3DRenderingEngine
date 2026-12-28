@@ -1,4 +1,5 @@
 #include "Mesh.h"
+#include <meshoptimizer.h>
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -115,7 +116,7 @@ namespace VKRENDERER
 		Model model;
 
 		// ============================================================
-		// 1. GEOMETRY LOOP (Vertices, Indices, Primitives & Material Index)
+		// 1. GEOMETRY LOOP (Vertices, Indices, LODs, Primitives & Material Index)
 		// ============================================================
 		size_t meshIndex = 0;
 		std::unordered_map<size_t, std::vector<size_t>> meshToPrimitives;
@@ -134,55 +135,120 @@ namespace VKRENDERER
 					: 0u;
 
 				std::vector<Vertex> localVerts;
+				std::vector<uint32_t> localIndices;
+
 				if (primitive.indicesAccessor.has_value())
 				{
 					const auto& indexAccessor = asset.get().accessors[primitive.indicesAccessor.value()];
 					prim.indexCount = static_cast<uint32_t>(indexAccessor.count);
+					localIndices.reserve(indexAccessor.count);
+
 					fastgltf::iterateAccessor<uint32_t>(asset.get(), indexAccessor, [&](uint32_t idx) {
+						localIndices.push_back(idx);
 						allIndices.push_back(idx);
 						});
+				}
 
-					const auto* posAttr = primitive.findAttribute("POSITION");
-					if (posAttr)
+				const auto* posAttr = primitive.findAttribute("POSITION");
+				if (posAttr)
+				{
+					const auto& posAccessor = asset.get().accessors[posAttr->accessorIndex];
+					localVerts.resize(posAccessor.count);
+					fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset.get(), posAccessor, [&](fastgltf::math::fvec3 pos, size_t i) {
+						localVerts[i].pos = glm::vec3(pos.x(), pos.y(), pos.z());
+						prim.boundsMin = glm::min(prim.boundsMin, localVerts[i].pos);
+						prim.boundsMax = glm::max(prim.boundsMax, localVerts[i].pos);
+						});
+				}
+
+				if (prim.boundsMin.x > prim.boundsMax.x ||
+					prim.boundsMin.y > prim.boundsMax.y ||
+					prim.boundsMin.z > prim.boundsMax.z)
+				{
+					prim.boundsMin = glm::vec3(0.0f);
+					prim.boundsMax = glm::vec3(0.0f);
+				}
+
+				const auto* normAttr = primitive.findAttribute("NORMAL");
+				if (normAttr)
+				{
+					const auto& normAccessor = asset.get().accessors[normAttr->accessorIndex];
+					fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset.get(), normAccessor, [&](fastgltf::math::fvec3 n, size_t i) {
+						localVerts[i].normal = glm::vec3(n.x(), n.y(), n.z());
+						});
+				}
+
+				const auto* texAttr = primitive.findAttribute("TEXCOORD_0");
+				if (texAttr)
+				{
+					const auto& texAccessor = asset.get().accessors[texAttr->accessorIndex];
+					if (texAccessor.type == fastgltf::AccessorType::Vec2)
 					{
-						const auto& posAccessor = asset.get().accessors[posAttr->accessorIndex];
-						localVerts.resize(posAccessor.count);
-						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset.get(), posAccessor, [&](fastgltf::math::fvec3 pos, size_t i) {
-							localVerts[i].pos = glm::vec3(pos.x(), pos.y(), pos.z());
-							prim.boundsMin = glm::min(prim.boundsMin, localVerts[i].pos);
-							prim.boundsMax = glm::max(prim.boundsMax, localVerts[i].pos);
-							});
+						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(
+							asset.get(), texAccessor,
+							[&](fastgltf::math::fvec2 texCoord, size_t i) {
+								localVerts[i].texCoord = glm::vec2(texCoord.x(), texCoord.y());
+							}
+						);
 					}
+				}
 
-					if (prim.boundsMin.x > prim.boundsMax.x ||
-						prim.boundsMin.y > prim.boundsMax.y ||
-						prim.boundsMin.z > prim.boundsMax.z)
-					{
-						prim.boundsMin = glm::vec3(0.0f);
-						prim.boundsMax = glm::vec3(0.0f);
-					}
+				// LOD 0 = original glTF indices
+				prim.lods[0] = { prim.firstIndex, prim.indexCount, 0.0f };
+				prim.lodCount = 1;
 
-					const auto* normAttr = primitive.findAttribute("NORMAL");
-					if (normAttr)
-					{
-						const auto& normAccessor = asset.get().accessors[normAttr->accessorIndex];
-						fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(asset.get(), normAccessor, [&](fastgltf::math::fvec3 n, size_t i) {
-							localVerts[i].normal = glm::vec3(n.x(), n.y(), n.z());
-							});
-					}
+				// Generate LOD 1..3 via meshoptimizer simplification
+				if (!localIndices.empty() && !localVerts.empty())
+				{
+					constexpr float ratios[Primitive::MAX_LODS] = { 1.0f, 0.5f, 0.25f, 0.1f };
+					std::vector<uint32_t> prevIndices = localIndices;
 
-					const auto* texAttr = primitive.findAttribute("TEXCOORD_0");
-					if (texAttr)
+					for (uint32_t level = 1; level < Primitive::MAX_LODS; ++level)
 					{
-						const auto& texAccessor = asset.get().accessors[texAttr->accessorIndex];
-						if (texAccessor.type == fastgltf::AccessorType::Vec2)
+						size_t targetIndexCount = static_cast<size_t>(prim.lods[0].indexCount * ratios[level]);
+						targetIndexCount = (targetIndexCount / 3) * 3;
+						if (targetIndexCount < 3)
+							break;
+
+						std::vector<uint32_t> lodIndices(prevIndices.size());
+						float resultError = 0.0f;
+
+						size_t newCount = meshopt_simplify(
+							lodIndices.data(),
+							prevIndices.data(),
+							prevIndices.size(),
+							&localVerts[0].pos.x,
+							localVerts.size(),
+							sizeof(Vertex),
+							targetIndexCount,
+							0.05f,
+							0,
+							&resultError
+						);
+
+						if (newCount >= 3 && newCount < prevIndices.size())
 						{
-							fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(
-								asset.get(), texAccessor,
-								[&](fastgltf::math::fvec2 texCoord, size_t i) {
-									localVerts[i].texCoord = glm::vec2(texCoord.x(), texCoord.y());
-								}
-							);
+							lodIndices.resize(newCount);
+							const uint32_t lodFirstIndex = static_cast<uint32_t>(allIndices.size());
+
+							prim.lods[level] = {
+								lodFirstIndex,
+								static_cast<uint32_t>(newCount),
+								resultError
+							};
+
+							allIndices.reserve(allIndices.size() + newCount);
+							for (uint32_t idx : lodIndices)
+							{
+								allIndices.push_back(idx);
+							}
+
+							prim.lodCount++;
+							prevIndices = std::move(lodIndices);
+						}
+						else
+						{
+							break;
 						}
 					}
 				}
@@ -447,12 +513,6 @@ namespace VKRENDERER
 				gltfMat.emissiveFactor[1],
 				gltfMat.emissiveFactor[2]
 			);
-
-			mat.emissiveFactor = glm::vec3(
-				gltfMat.emissiveFactor[0],
-				gltfMat.emissiveFactor[1],
-				gltfMat.emissiveFactor[2]
-			);
 			mat.normalScale = gltfMat.normalTexture.has_value()
 				? gltfMat.normalTexture->scale
 				: 1.0f;
@@ -465,14 +525,6 @@ namespace VKRENDERER
 
 			model.materials.push_back(mat);
 		}
-
-		//for (auto& prim : model.primitives)
-		//{
-		//	if (prim.materialIndex < model.materials.size())
-		//	{
-		//		prim.textureIndex = model.materials[prim.materialIndex].albedoTexIndex;
-		//	}
-		//}
 
 		return model;
 	}

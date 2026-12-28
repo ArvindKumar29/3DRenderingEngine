@@ -33,6 +33,9 @@ namespace VKRENDERER
 		SceneDebugState sceneDebugState;
 		SceneHierarchy sceneHierarchyUI;
 		bool enableFrustumCulling = true;
+		bool enableLOD = true;
+		int forceLOD = -1; // -1 means auto, otherwise force a specific LOD level
+		uint32_t renderedTriangles = 0;
 
 	private:
 		VkFormat colorAttachmentFormat = VK_FORMAT_UNDEFINED;

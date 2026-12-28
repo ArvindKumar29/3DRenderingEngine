@@ -35,6 +35,7 @@ target_link_libraries(engine PUBLIC
   imgui::imgui                     # GUI
   Tracy::TracyClient               # Profiler
   fastgltf::fastgltf               # Model loading
+  meshoptimizer::meshoptimizer     # Mesh optimization
 )
 
 # 5. C++ PREPROCESSOR MACROS (#defines)

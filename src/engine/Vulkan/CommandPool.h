@@ -34,15 +34,16 @@ namespace VKRENDERER
 			vk::ImageView resolveImageView,
 			vk::ImageView depthImageView,
 			vk::Extent2D extent,
-			Pipeline& pipeline,
+			Pipeline& pipeline,		
 			Model& model,
 			vk::raii::DescriptorSet& descriptorSet,
 			glm::mat4 view,
 			glm::mat4 proj,
 			glm::mat4 modelMat,
 			Camera& camera,
-			bool enableGrid = true,
-			const std::vector<uint8_t>& visibilityMask = {},
+			bool enableGrid,
+			vk::Buffer indirectBuffer,
+			uint32_t indirectDrawCount,
 			bool enableFrustumCulling = true);
 	};
 }

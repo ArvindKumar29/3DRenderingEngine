@@ -109,6 +109,22 @@ namespace VKRENDERER
 		m_ibl.destroy(allocator);
 		m_debugLines.destroy(allocator);
 
+		if (objectBuffer != VK_NULL_HANDLE)
+		{
+			vmaDestroyBuffer(allocator, objectBuffer, objectAllocation);
+			objectBuffer = VK_NULL_HANDLE;
+			objectAllocation = nullptr;
+			objectMapped = nullptr;
+		}
+
+		if (indirectBuffer != VK_NULL_HANDLE)
+		{
+			vmaDestroyBuffer(allocator, indirectBuffer, indirectAllocation);
+			indirectBuffer = VK_NULL_HANDLE;
+			indirectAllocation = nullptr;
+			indirectMapped = nullptr;
+		}
+
 		// 4. Destroy VMA allocator after all VMA images/buffers are freed
 		if (allocator != nullptr)
 		{
@@ -274,7 +290,7 @@ namespace VKRENDERER
 				.setDescriptorCount(1),
 			vk::DescriptorPoolSize()
 				.setType(vk::DescriptorType::eStorageBuffer)
-				.setDescriptorCount(1)
+				.setDescriptorCount(2) // binding 2 for materials, binding 7 for SSBO
 		};
 
 		vk::DescriptorPoolCreateInfo poolCreateInfo = vk::DescriptorPoolCreateInfo()
@@ -326,6 +342,7 @@ namespace VKRENDERER
 			.setPImageInfo(imageInfos.data())
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
 
+		// Create UBO for scene data
 		VkBufferCreateInfo uboInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
 		uboInfo.size = sizeof(SceneUBO);
 		uboInfo.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
@@ -340,7 +357,7 @@ namespace VKRENDERER
 		vmaCreateBuffer(allocator, &uboInfo, &uboAllocInfo, &sceneUboBuffer, &sceneUboAllocation, &allocOutInfo);
 		sceneUboMapped = allocOutInfo.pMappedData;
 
-		vk::DescriptorBufferInfo bufferInfo = vk::DescriptorBufferInfo()
+		vk::DescriptorBufferInfo uboBufferInfo = vk::DescriptorBufferInfo()
 			.setBuffer(sceneUboBuffer)
 			.setOffset(0)
 			.setRange(sizeof(SceneUBO));
@@ -350,8 +367,51 @@ namespace VKRENDERER
 			.setDstBinding(1)
 			.setDstArrayElement(0)
 			.setDescriptorCount(1)
-			.setPBufferInfo(&bufferInfo)
+			.setPBufferInfo(&uboBufferInfo)
 			.setDescriptorType(vk::DescriptorType::eUniformBuffer);
+
+		// SSBO for object data
+		VkBufferCreateInfo ssboInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+		ssboInfo.size = sizeof(ObjectData) * MAX_INDIRECT_DRAWS;
+		ssboInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+		ssboInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+		VmaAllocationCreateInfo ssboAllocInfo{};
+		ssboAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+		ssboAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+			VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+		VmaAllocationInfo ssboAllocOutInfo{};
+		vmaCreateBuffer(allocator, &ssboInfo, &ssboAllocInfo, &objectBuffer, &objectAllocation, &ssboAllocOutInfo);
+		objectMapped = ssboAllocOutInfo.pMappedData;
+
+		vk::DescriptorBufferInfo ssboBufferInfo = vk::DescriptorBufferInfo()
+			.setBuffer(objectBuffer)
+			.setOffset(0)
+			.setRange(sizeof(ObjectData) * MAX_INDIRECT_DRAWS);
+
+		vk::WriteDescriptorSet ssboWriteSet = vk::WriteDescriptorSet()
+			.setDstSet(*descriptorSet)
+			.setDstBinding(7)
+			.setDstArrayElement(0)
+			.setDescriptorCount(1)
+			.setPBufferInfo(&ssboBufferInfo)
+			.setDescriptorType(vk::DescriptorType::eStorageBuffer);
+
+		// Indirect Buffer for indirect draw commands
+		VkBufferCreateInfo indirectInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+		indirectInfo.size = sizeof(VkDrawIndexedIndirectCommand) * MAX_INDIRECT_DRAWS;
+		indirectInfo.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+		indirectInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+		VmaAllocationCreateInfo indirectAllocInfo{};
+		indirectAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+		indirectAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+			VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+		VmaAllocationInfo indirectAllocOutInfo{};
+		vmaCreateBuffer(allocator, &indirectInfo, &indirectAllocInfo, &indirectBuffer, &indirectAllocation, &indirectAllocOutInfo);
+		indirectMapped = indirectAllocOutInfo.pMappedData;
 
 		std::vector<MaterialData> materials = model.materials;
 		if (materials.empty())
@@ -440,8 +500,8 @@ namespace VKRENDERER
 			.setPImageInfo(&shadowInfo)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
 
-		std::array<vk::WriteDescriptorSet, 7> writes = {
-			writeSet, uboWriteSet, matWriteSet, irrWriteSet, prefWriteSet, brdfWriteSet, shadowWriteSet
+		std::array<vk::WriteDescriptorSet, 8> writes = {
+			writeSet, uboWriteSet, matWriteSet, irrWriteSet, prefWriteSet, brdfWriteSet, shadowWriteSet, ssboWriteSet
 		};
 		device.logicalDevice.updateDescriptorSets(writes, nullptr);
 	}
@@ -597,12 +657,15 @@ namespace VKRENDERER
 			const glm::mat4 cullVP = m_freezeFrustum ? m_frozenViewProj : liveVP;
 			const Frustum cullFrustum = Frustum::fromViewProj(cullVP);
 
-			std::vector<uint8_t> visibilityMask(model.renderItems.size(), 0);
-
 			CullStats cullStats{};
 			cullStats.totalItems = static_cast<uint32_t>(model.renderItems.size());
+			auto* objects = static_cast<ObjectData*>(objectMapped);
+			auto* cmds = static_cast<VkDrawIndexedIndirectCommand*>(indirectMapped);
+			uint32_t drawCount = 0;
+			uint32_t renderedTriangles = 0;
 			{
 				ZoneScopedN("CPU Frustum Culling");
+
 				for (size_t i = 0; i < model.renderItems.size(); ++i)
 				{
 					const auto& item = model.renderItems[i];
@@ -619,10 +682,50 @@ namespace VKRENDERER
 						);
 						const glm::vec3 worldExtents = absMat * localExtents;
 						const AABB worldBox{ worldCenter - worldExtents, worldCenter + worldExtents };
+
 						if (!ui.enableFrustumCulling || cullFrustum.intersectsAABB(worldBox))
 						{
-							visibilityMask[i] = 1;
 							cullStats.visibleItems++;
+							if (prim.indexCount > 0 && drawCount < MAX_INDIRECT_DRAWS)
+							{
+								uint32_t lodIdx = 0;
+								if (ui.enableLOD && prim.lodCount > 1)
+								{
+									if (ui.forceLOD >= 0)
+									{
+										lodIdx = std::min(static_cast<uint32_t>(ui.forceLOD), prim.lodCount - 1);
+									}
+									else
+									{
+										const float radius = glm::length(worldExtents);
+										const float dist = glm::max(glm::length(worldCenter - camera.getPosition()), 0.001f);
+										const float screenRatio = radius / dist;
+
+										if (screenRatio < 0.03f)      lodIdx = 3;
+										else if (screenRatio < 0.08f) lodIdx = 2;
+										else if (screenRatio < 0.18f) lodIdx = 1;
+										else                          lodIdx = 0;
+
+										lodIdx = std::min(lodIdx, prim.lodCount - 1);
+									}
+								}
+
+								const auto& lod = prim.lods[lodIdx];
+								if (lod.indexCount > 0)
+								{
+									objects[drawCount].model = item.transform;
+									objects[drawCount].materialIndex = prim.materialIndex;
+
+									cmds[drawCount].indexCount = lod.indexCount;
+									cmds[drawCount].instanceCount = 1;
+									cmds[drawCount].firstIndex = lod.firstIndex;
+									cmds[drawCount].vertexOffset = prim.vertexOffset;
+									cmds[drawCount].firstInstance = drawCount;
+
+									renderedTriangles += lod.indexCount / 3;
+									drawCount++;
+								}
+							}
 						}
 						else
 						{
@@ -631,9 +734,12 @@ namespace VKRENDERER
 					}
 				}
 			}
+			ui.renderedTriangles = renderedTriangles;
+			m_indirectDrawCount = drawCount;
 			m_lastCullState = cullStats;
 			TracyPlot("Cull/Visible Items", static_cast<int64_t>(m_lastCullState.visibleItems));
 			TracyPlot("Cull/Culled Items", static_cast<int64_t>(m_lastCullState.culledItems));
+			TracyPlot("LOD/Triangles", static_cast<int64_t>(renderedTriangles));
 
 			// 1. Shadow Map Pass (uses updated world matrices)
 			window.transitionImageLayout(cmdPool.cmdBuffer,
@@ -742,7 +848,9 @@ namespace VKRENDERER
 				pipeline,
 				model, descriptorSet, liveView,
 				liveProj, modelMatrix, camera,
-				debugState.enableGrid, visibilityMask, 
+				debugState.enableGrid,
+				vk::Buffer(indirectBuffer),
+				m_indirectDrawCount,
 				ui.enableFrustumCulling);
 
 			if (debugState.selectedNode >= 0 || m_freezeFrustum)

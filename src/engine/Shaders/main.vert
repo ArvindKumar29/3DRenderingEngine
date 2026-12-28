@@ -7,11 +7,19 @@ layout(set = 0, binding = 1) uniform SceneUBO
     vec4 cameraPos;
 } scene;
 
-layout(push_constant) uniform PC
+struct ObjectData
 {
     mat4 model;
     uint materialIndex;
-} pc;
+    uint _pad0;
+    uint _pad1;
+    uint _pad2;
+};
+
+layout(std430, set = 0, binding = 7) readonly buffer ObjectBuffer
+{
+    ObjectData objects[];
+};
 
 layout (location = 0) out vec3 fragColor;
 layout (location = 1) out vec2 fragTexCoord;
@@ -26,11 +34,12 @@ layout (location = 3) in vec3 inNormal;
 
 void main()
 {
-    vec4 worldPos = pc.model * vec4(inPosition, 1.0);
+    ObjectData obj = objects[gl_InstanceIndex];
+    vec4 worldPos = obj.model * vec4(inPosition, 1.0);
     gl_Position = scene.proj * scene.view * worldPos;
     fragWorldPos = worldPos.xyz;
     fragColor = inColor;
     fragTexCoord = inTexCoord;
-    fragNormal = mat3(transpose(inverse(pc.model))) * inNormal;
-    fragMaterialIndex = pc.materialIndex;
+    fragNormal = mat3(transpose(inverse(obj.model))) * inNormal;
+    fragMaterialIndex = obj.materialIndex;
 }

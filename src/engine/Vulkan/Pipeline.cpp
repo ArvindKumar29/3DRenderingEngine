@@ -87,12 +87,19 @@ namespace VKRENDERER
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
 			.setDescriptorCount(1)
 			.setStageFlags(vk::ShaderStageFlagBits::eFragment);
+		
+		vk::DescriptorSetLayoutBinding SSBO = vk::DescriptorSetLayoutBinding()
+			.setBinding(7)
+			.setDescriptorType(vk::DescriptorType::eStorageBuffer)
+			.setDescriptorCount(1)
+			.setStageFlags(vk::ShaderStageFlagBits::eVertex);
 
-		std::array<vk::DescriptorSetLayoutBinding, 7> bindings = {
-			texBinding, uboBinding, matBinding, irrBinding, prefBinding, brdfBinding, shadowBinding
+		std::array<vk::DescriptorSetLayoutBinding, 8> bindings = {
+			texBinding, uboBinding, matBinding, irrBinding, prefBinding, brdfBinding, shadowBinding, SSBO
 		};
-		std::array<vk::DescriptorBindingFlags, 7> bindingFlags = {
+		std::array<vk::DescriptorBindingFlags, 8> bindingFlags = {
 			vk::DescriptorBindingFlagBits::ePartiallyBound,
+			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{},
 			vk::DescriptorBindingFlags{},
