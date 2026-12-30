@@ -41,13 +41,13 @@ This is a plan, not a promise. The order of the tiers matters more than the date
 
 ## Core
 
-* \[ ] Indirect rendering, CPU frustum culling and LODs
-* \[ ] Skeletal animation baseline
+* \[x] Indirect rendering, CPU frustum culling and LODs
+* \[x] Cascaded shadow maps
 * \[ ] SSAO
-* \[ ] Cascaded shadow maps
-* \[ ] Asynchronous asset loading and a job system
 * \[ ] Texture compression (BC7 or KTX2) with mipmaps
+* \[ ] Asynchronous asset loading and a job system
 * \[ ] Profiling pass with Nsight or Radeon GPU Profiler and RenderDoc
+* \[ ] Skeletal animation baseline
 * \[ ] Benchmarks and architecture notes
 
 ## Stretchs

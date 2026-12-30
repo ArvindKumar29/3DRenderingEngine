@@ -41,11 +41,28 @@ namespace VKRENDERER
             float nearPlane = 0.1f,
             float farPlane = 60.0f);
 
+		// Cascade shadow mapping support
+        static constexpr uint32_t CASCADE_COUNT = 4;
+
+        std::optional<vk::raii::ImageView> arrayView;              // binding 6 sampling (e2DArray)
+        std::vector<vk::raii::ImageView> cascadeViews;             // per-layer rendering (e2D)
+        std::array<float, CASCADE_COUNT> cascadeSplits{};
+
+        static void computeCascades(
+            const glm::mat4& cameraView,
+            const glm::mat4& cameraProj,
+            float nearPlane,
+            float farPlane,
+            float splitLambda,
+            const glm::vec3& lightDir,
+            std::array<glm::mat4, CASCADE_COUNT>& outMatrices,
+            std::array<float, CASCADE_COUNT>& outSplits);
+
         void render(
             vk::raii::CommandBuffer& cmdBuffer,
             const Model& model,
             const glm::mat4& modelMat,
-            const glm::mat4& lightSpaceMatrix);
+            const std::array<glm::mat4, CASCADE_COUNT>& cascadeMatrices);
 
     private:
         std::optional<vk::raii::PipelineLayout> m_pipelineLayout;

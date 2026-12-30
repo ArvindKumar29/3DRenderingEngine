@@ -85,9 +85,6 @@ namespace VKRENDERER
 		ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
 		ImGui::Text("Camera Position: (%.2f, %.2f, %.2f)", camera.getPosition().x, camera.getPosition().y, camera.getPosition().z);
 		ImGui::Separator();
-		//ImGui::Text("Depth Texture ID: %p", static_cast<void*>(depthTextureID.operator VkDescriptorSet()));
-		//ImGui::Image((ImTextureID)static_cast<VkDescriptorSet>(depthTextureID), ImVec2(300, 300), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
-		//ImGui::Separator();
 		ImGui::SliderFloat("Camera Sensitivity", &sensitivity, 0.1f, 10.0f);
 		ImGui::SliderFloat("Camera Move Speed", &moveSpeed, 0.1f, 20.0f);
 		ImGui::Separator();
@@ -97,6 +94,8 @@ namespace VKRENDERER
 			ImGui::Checkbox("IBL (Split-Sum)", &sceneDebugState.enableIBL);
 			ImGui::SameLine();
 			ImGui::Checkbox("Shadows", &sceneDebugState.enableShadows);
+			ImGui::SameLine();
+			ImGui::Checkbox("Show Cascades", &showCascades);
 
 			ImGui::Checkbox("Bloom", &sceneDebugState.enableBloom);
 			ImGui::SameLine();
@@ -119,11 +118,11 @@ namespace VKRENDERER
 			ImGui::Text("Total: %u | Visible: %u | Culled: %u",
 				cullStats.totalItems, cullStats.visibleItems, cullStats.culledItems);
 		}
-		
+
 		ImGui::Checkbox("Enable LOD", &enableLOD);
 		ImGui::SliderInt("Force LOD (-1 = Auto)", &forceLOD, -1, 3);
 		ImGui::Text("Triangles Rendered: %u", renderedTriangles);
-		
+
 		ImGui::End();
 
 		sceneHierarchyUI.draw(sceneGraph, sceneDebugState, dt);

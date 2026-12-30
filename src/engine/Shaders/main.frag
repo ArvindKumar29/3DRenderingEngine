@@ -30,7 +30,8 @@ layout(set = 0, binding = 1) uniform SceneUBO
 {
     mat4 view;
     mat4 proj;
-    mat4 lightSpaceMatrix;
+    mat4 cascadeMatrices[4];
+    vec4 cascadeSplits;
     vec3 cameraPos;
     float exposure;
     vec3 lightDir;
@@ -38,7 +39,7 @@ layout(set = 0, binding = 1) uniform SceneUBO
     uint featureFlags;
     uint debugViewMode;
     float bloomStrength;
-    float _pad;
+    uint cascadeDebug;
 } scene;
 
 layout(set = 0, binding = 2) readonly buffer MaterialBuffer
@@ -49,7 +50,7 @@ layout(set = 0, binding = 2) readonly buffer MaterialBuffer
 layout(set = 0, binding = 3) uniform samplerCube irradianceMap;
 layout(set = 0, binding = 4) uniform samplerCube prefilterMap;
 layout(set = 0, binding = 5) uniform sampler2D brdfLUT;
-layout(set = 0, binding = 6) uniform sampler2D shadowMap;
+layout(set = 0, binding = 6) uniform sampler2DArray shadowMap;
 
 layout(location = 0) in vec3 fragColor;
 layout(location = 1) in vec2 fragTexCoord;
@@ -115,8 +116,28 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv, vec3 mapNormal, float scale)
     return normalize(TBN * normalize(n));
 }
 
-float computeShadowPCF(vec4 lightSpacePos, vec3 N, vec3 L)
+int selectCascadeIndex(float viewDepth)
 {
+    if (viewDepth < scene.cascadeSplits.x) return 0;
+    if (viewDepth < scene.cascadeSplits.y) return 1;
+    if (viewDepth < scene.cascadeSplits.z) return 2;
+    return 3;
+}
+
+vec3 cascadeDebugColor(int cascadeIdx)
+{
+    if (cascadeIdx == 0) return vec3(1.0, 0.2, 0.2); // Red
+    if (cascadeIdx == 1) return vec3(0.2, 1.0, 0.2); // Green
+    if (cascadeIdx == 2) return vec3(0.2, 0.4, 1.0); // Blue
+    return vec3(1.0, 1.0, 0.2);                  // Yellow
+}
+
+float computeShadowCSM(vec3 worldPos, float viewDepth, vec3 N, vec3 L, out int outCascade)
+{
+    int cascadeIdx = selectCascadeIndex(viewDepth);
+    outCascade = cascadeIdx;
+
+    vec4 lightSpacePos = scene.cascadeMatrices[cascadeIdx] * vec4(worldPos, 1.0);
     vec3 projCoords = lightSpacePos.xyz / max(lightSpacePos.w, 0.0001);
     projCoords.xy = projCoords.xy * 0.5 + 0.5;
 
@@ -127,15 +148,18 @@ float computeShadowPCF(vec4 lightSpacePos, vec3 N, vec3 L)
         return 1.0;
     }
 
-    float bias = max(0.0004 * (1.0 - dot(N, L)), 0.00008);
-    vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
+    float biasScale = 1.0 + float(cascadeIdx) * 0.25;
+    float bias = max(0.00015 * biasScale * (1.0 - dot(N, L)), 0.00002);
+
+    vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0).xy);
     float shadow = 0.0;
 
     for (int x = -1; x <= 1; ++x)
     {
         for (int y = -1; y <= 1; ++y)
         {
-            float pcfDepth = texture(shadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
+            vec2 sampleUV = projCoords.xy + vec2(x, y) * texelSize;
+            float pcfDepth = texture(shadowMap, vec3(sampleUV, float(cascadeIdx))).r;
             shadow += (projCoords.z - bias > pcfDepth) ? 0.0 : 1.0;
         }
     }
@@ -225,12 +249,18 @@ void main()
     vec3 emissive = texture(texArray[nonuniformEXT(mat.emissiveTexIndex)], fragTexCoord).rgb * mat.emissiveFactor;
 
     float shadowFactor = 1.0;
+    int cascadeIdx = 0;
     if ((scene.featureFlags & FLAG_SHADOWS_ENABLED) != 0u)
     {
-        float shadow = computeShadowPCF(scene.lightSpaceMatrix * vec4(fragWorldPos, 1.0), N, L);
+        float viewDepth = abs((scene.view * vec4(fragWorldPos, 1.0)).z);
+        float shadow = computeShadowCSM(fragWorldPos, viewDepth, N, L, cascadeIdx);
         shadowFactor = mix(0.25, 1.0, shadow);
     }
 
     vec3 color = (Lo + ambientIBL * shadowFactor) * shadowFactor + emissive;
+    if (scene.cascadeDebug != 0u)
+    {
+        color = mix(color, cascadeDebugColor(cascadeIdx), 0.35);
+    }
     outColor = vec4(color, alpha);
 }

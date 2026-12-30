@@ -11,7 +11,7 @@ namespace VKRENDERER
 	{
 	public:
 		Camera();
-		Camera(glm::vec3 position, glm::vec3 front, glm::vec3 up, glm::vec3 rotation);
+		Camera(glm::vec3 position, glm::vec3 front, glm::vec3 up, glm::vec3 rotation, float near, float far);
 
 		void update();
 		glm::vec3 getPosition() { return position; }
@@ -27,14 +27,19 @@ namespace VKRENDERER
 		void setFront(const glm::vec3& f) { front = f; }
 		void setUp(const glm::vec3& u) { up = u; }
 		void setRotation(const glm::vec3& rot) { rotation = rot; }
+		float getNearPlane() { return nearPlane; }
+		float getFarPlane() { return farPlane; }
 
 	private:
+		float nearPlane = 0.1f;
+		float farPlane = 10000.0f;
 		glm::mat4 viewMatrix;
 		glm::mat4 projectionMatrix;
 		glm::vec3 position;
 		glm::vec3 front;
 		glm::vec3 up;
 		glm::vec3 rotation; // rotation.x(-89.0f, 89.0f) = pitch, rotation.y = yaw, rotation.z = roll
+		
 
 	};
 }

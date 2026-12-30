@@ -1,4 +1,5 @@
 #include "vlk.h"
+#include <cstring>
 #include <tracy/Tracy.hpp>
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
@@ -272,7 +273,10 @@ namespace VKRENDERER
 
 		m_shadowMap.init(device, allocator, "shaders/shadow.vert.spv", 2048);
 
-		depthTextureID = ImGui_ImplVulkan_AddTexture(*depthSampler, **m_shadowMap.imageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		if (!m_shadowMap.cascadeViews.empty())
+		{
+			depthTextureID = ImGui_ImplVulkan_AddTexture(*depthSampler, *m_shadowMap.cascadeViews[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		}
 
 		m_hdrTarget.init(device, allocator, window.swapChainExtent, window.swapChainSurfaceFormat.format, "shaders/fullscreen.vert.spv", "shaders/tonemap.frag.spv");
 		m_bloom.init(device, allocator, window.swapChainExtent, **m_hdrTarget.colorImageView, **m_hdrTarget.sampler, "shaders/fullscreen.vert.spv", "shaders/bloom_downsample.frag.spv", "shaders/bloom_upsample.frag.spv");
@@ -370,49 +374,6 @@ namespace VKRENDERER
 			.setPBufferInfo(&uboBufferInfo)
 			.setDescriptorType(vk::DescriptorType::eUniformBuffer);
 
-		// SSBO for object data
-		VkBufferCreateInfo ssboInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
-		ssboInfo.size = sizeof(ObjectData) * MAX_INDIRECT_DRAWS;
-		ssboInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-		ssboInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-		VmaAllocationCreateInfo ssboAllocInfo{};
-		ssboAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
-		ssboAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-			VMA_ALLOCATION_CREATE_MAPPED_BIT;
-
-		VmaAllocationInfo ssboAllocOutInfo{};
-		vmaCreateBuffer(allocator, &ssboInfo, &ssboAllocInfo, &objectBuffer, &objectAllocation, &ssboAllocOutInfo);
-		objectMapped = ssboAllocOutInfo.pMappedData;
-
-		vk::DescriptorBufferInfo ssboBufferInfo = vk::DescriptorBufferInfo()
-			.setBuffer(objectBuffer)
-			.setOffset(0)
-			.setRange(sizeof(ObjectData) * MAX_INDIRECT_DRAWS);
-
-		vk::WriteDescriptorSet ssboWriteSet = vk::WriteDescriptorSet()
-			.setDstSet(*descriptorSet)
-			.setDstBinding(7)
-			.setDstArrayElement(0)
-			.setDescriptorCount(1)
-			.setPBufferInfo(&ssboBufferInfo)
-			.setDescriptorType(vk::DescriptorType::eStorageBuffer);
-
-		// Indirect Buffer for indirect draw commands
-		VkBufferCreateInfo indirectInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
-		indirectInfo.size = sizeof(VkDrawIndexedIndirectCommand) * MAX_INDIRECT_DRAWS;
-		indirectInfo.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-		indirectInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-		VmaAllocationCreateInfo indirectAllocInfo{};
-		indirectAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
-		indirectAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-			VMA_ALLOCATION_CREATE_MAPPED_BIT;
-
-		VmaAllocationInfo indirectAllocOutInfo{};
-		vmaCreateBuffer(allocator, &indirectInfo, &indirectAllocInfo, &indirectBuffer, &indirectAllocation, &indirectAllocOutInfo);
-		indirectMapped = indirectAllocOutInfo.pMappedData;
-
 		std::vector<MaterialData> materials = model.materials;
 		if (materials.empty())
 		{
@@ -433,7 +394,7 @@ namespace VKRENDERER
 
 		VmaAllocationInfo matAllocOut{};
 		vmaCreateBuffer(allocator, &matBufInfo, &matAllocInfo, &materialBuffer, &materialAllocation, &matAllocOut);
-		memcpy(matAllocOut.pMappedData, materials.data(), static_cast<size_t>(matBufSize));
+		std::memcpy(matAllocOut.pMappedData, materials.data(), static_cast<size_t>(matBufSize));
 
 		vk::DescriptorBufferInfo matBufferInfo = vk::DescriptorBufferInfo()
 			.setBuffer(materialBuffer)
@@ -489,7 +450,7 @@ namespace VKRENDERER
 
 		vk::DescriptorImageInfo shadowInfo = vk::DescriptorImageInfo()
 			.setSampler(**m_shadowMap.sampler)
-			.setImageView(**m_shadowMap.imageView)
+			.setImageView(**m_shadowMap.arrayView)
 			.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
 
 		vk::WriteDescriptorSet shadowWriteSet = vk::WriteDescriptorSet()
@@ -499,6 +460,49 @@ namespace VKRENDERER
 			.setDescriptorCount(1)
 			.setPImageInfo(&shadowInfo)
 			.setDescriptorType(vk::DescriptorType::eCombinedImageSampler);
+
+		// SSBO for object data
+		VkBufferCreateInfo ssboInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+		ssboInfo.size = sizeof(ObjectData) * MAX_INDIRECT_DRAWS;
+		ssboInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+		ssboInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+		VmaAllocationCreateInfo ssboAllocInfo{};
+		ssboAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+		ssboAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+			VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+		VmaAllocationInfo ssboAllocOutInfo{};
+		vmaCreateBuffer(allocator, &ssboInfo, &ssboAllocInfo, &objectBuffer, &objectAllocation, &ssboAllocOutInfo);
+		objectMapped = ssboAllocOutInfo.pMappedData;
+
+		vk::DescriptorBufferInfo ssboBufferInfo = vk::DescriptorBufferInfo()
+			.setBuffer(objectBuffer)
+			.setOffset(0)
+			.setRange(sizeof(ObjectData) * MAX_INDIRECT_DRAWS);
+
+		vk::WriteDescriptorSet ssboWriteSet = vk::WriteDescriptorSet()
+			.setDstSet(*descriptorSet)
+			.setDstBinding(7)
+			.setDstArrayElement(0)
+			.setDescriptorCount(1)
+			.setPBufferInfo(&ssboBufferInfo)
+			.setDescriptorType(vk::DescriptorType::eStorageBuffer);
+
+		// Indirect Buffer for indirect draw commands
+		VkBufferCreateInfo indirectInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+		indirectInfo.size = sizeof(VkDrawIndexedIndirectCommand) * MAX_INDIRECT_DRAWS;
+		indirectInfo.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+		indirectInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+		VmaAllocationCreateInfo indirectAllocInfo{};
+		indirectAllocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+		indirectAllocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+			VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+		VmaAllocationInfo indirectAllocOutInfo{};
+		vmaCreateBuffer(allocator, &indirectInfo, &indirectAllocInfo, &indirectBuffer, &indirectAllocation, &indirectAllocOutInfo);
+		indirectMapped = indirectAllocOutInfo.pMappedData;
 
 		std::array<vk::WriteDescriptorSet, 8> writes = {
 			writeSet, uboWriteSet, matWriteSet, irrWriteSet, prefWriteSet, brdfWriteSet, shadowWriteSet, ssboWriteSet
@@ -605,18 +609,33 @@ namespace VKRENDERER
 			const glm::mat4 liveProj = camera.getProjectionMatrix();
 			const glm::mat4 liveVP = liveProj * liveView;
 
+			std::array<glm::mat4, ShadowMap::CASCADE_COUNT> cascadeMatrices{};
+			std::array<float, ShadowMap::CASCADE_COUNT> cascadeSplits{};
+
+			const float shadowFar = std::min(camera.getFarPlane(), 15.0f);
+
+			ShadowMap::computeCascades(
+				liveView,
+				liveProj,
+				camera.getNearPlane(),
+				shadowFar,
+				0.75f,
+				lightDir,
+				cascadeMatrices,
+				cascadeSplits);
+
 			SceneUBO sceneData{};
 			sceneData.view = liveView;
 			sceneData.proj = liveProj;
 			sceneData.cameraPos = camera.getPosition();
 			sceneData.lightDir = lightDir;
+			std::memcpy(sceneData.cascadeMatrices, cascadeMatrices.data(), sizeof(sceneData.cascadeMatrices));
+			sceneData.cascadeSplits = glm::vec4(
+				cascadeSplits[0],
+				cascadeSplits[1],
+				cascadeSplits[2],
+				cascadeSplits[3]);
 
-			sceneData.lightSpaceMatrix = ShadowMap::computeLightSpaceMatrix(
-				lightDir,
-				glm::vec3(0.0f),
-				25.0f,
-				1.0f,
-				100.0f);
 
 			uint32_t flags = 0u;
 			if (debugState.enableIBL)           flags |= (1u << 0);
@@ -628,8 +647,9 @@ namespace VKRENDERER
 			sceneData.exposure = debugState.exposure;
 			sceneData.iblIntensity = debugState.iblIntensity;
 			sceneData.bloomStrength = debugState.bloomStrength;
+			sceneData.cascadeDebug = ui.showCascades ? 1u : 0u;
 
-			memcpy(sceneUboMapped, &sceneData, sizeof(SceneUBO));
+			std::memcpy(sceneUboMapped, &sceneData, sizeof(SceneUBO));
 
 			model.sceneGraph.updateWorldTransforms(modelMatrix);
 
@@ -741,31 +761,55 @@ namespace VKRENDERER
 			TracyPlot("Cull/Culled Items", static_cast<int64_t>(m_lastCullState.culledItems));
 			TracyPlot("LOD/Triangles", static_cast<int64_t>(renderedTriangles));
 
-			// 1. Shadow Map Pass (uses updated world matrices)
-			window.transitionImageLayout(cmdPool.cmdBuffer,
-				m_shadowMap.image,
-				vk::ImageLayout::eUndefined,
-				vk::ImageLayout::eDepthAttachmentOptimal,
-				vk::AccessFlags2(),
-				vk::AccessFlagBits2::eDepthStencilAttachmentWrite | vk::AccessFlagBits2::eDepthStencilAttachmentRead,
-				vk::PipelineStageFlagBits2::eTopOfPipe,
-				vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
-				vk::ImageAspectFlagBits::eDepth);
+			// 1. Shadow Map Pass (all 4 cascade layers)
+			auto transitionShadowLayers = [&](
+				vk::ImageLayout oldLayout,
+				vk::ImageLayout newLayout,
+				vk::AccessFlags2 srcAccess,
+				vk::AccessFlags2 dstAccess,
+				vk::PipelineStageFlags2 srcStage,
+				vk::PipelineStageFlags2 dstStage)
+				{
+					vk::ImageMemoryBarrier2 barrier{};
+					barrier.srcStageMask = srcStage;
+					barrier.srcAccessMask = srcAccess;
+					barrier.dstStageMask = dstStage;
+					barrier.dstAccessMask = dstAccess;
+					barrier.oldLayout = oldLayout;
+					barrier.newLayout = newLayout;
+					barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+					barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+					barrier.image = m_shadowMap.image;
+					barrier.subresourceRange = vk::ImageSubresourceRange(
+						vk::ImageAspectFlagBits::eDepth,
+						0, 1,
+						0, ShadowMap::CASCADE_COUNT);
+
+					vk::DependencyInfo depInfo{};
+					depInfo.setImageMemoryBarriers(barrier);
+					cmdPool.cmdBuffer.pipelineBarrier2(depInfo);
+				};
 
 			if (debugState.enableShadows)
 			{
-				m_shadowMap.render(cmdPool.cmdBuffer, model, modelMatrix, sceneData.lightSpaceMatrix);
-			}
+				transitionShadowLayers(
+					vk::ImageLayout::eUndefined,
+					vk::ImageLayout::eDepthAttachmentOptimal,
+					vk::AccessFlags2(),
+					vk::AccessFlagBits2::eDepthStencilAttachmentWrite | vk::AccessFlagBits2::eDepthStencilAttachmentRead,
+					vk::PipelineStageFlagBits2::eTopOfPipe,
+					vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests);
 
-			window.transitionImageLayout(cmdPool.cmdBuffer,
-				m_shadowMap.image,
-				vk::ImageLayout::eDepthAttachmentOptimal,
-				vk::ImageLayout::eShaderReadOnlyOptimal,
-				vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-				vk::AccessFlagBits2::eShaderRead,
-				vk::PipelineStageFlagBits2::eLateFragmentTests,
-				vk::PipelineStageFlagBits2::eFragmentShader,
-				vk::ImageAspectFlagBits::eDepth);
+				m_shadowMap.render(cmdPool.cmdBuffer, model, modelMatrix, cascadeMatrices);
+
+				transitionShadowLayers(
+					vk::ImageLayout::eDepthAttachmentOptimal,
+					vk::ImageLayout::eShaderReadOnlyOptimal,
+					vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+					vk::AccessFlagBits2::eShaderRead,
+					vk::PipelineStageFlagBits2::eLateFragmentTests,
+					vk::PipelineStageFlagBits2::eFragmentShader);
+			}
 
 			// 2. Transition 4x MSAA color, 4x MSAA depth, and 1x HDR resolve target
 			window.transitionImageLayout(cmdPool.cmdBuffer,

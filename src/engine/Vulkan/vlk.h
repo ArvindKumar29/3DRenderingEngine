@@ -44,16 +44,18 @@ namespace VKRENDERER
 	{
 		glm::mat4 view;
 		glm::mat4 proj;
-		glm::mat4 lightSpaceMatrix;
+		glm::mat4 cascadeMatrices[4];
+		glm::vec4 cascadeSplits; // view-space far Z depths for cascades 0..3
 		glm::vec3 cameraPos;
 		float exposure;
 		glm::vec3 lightDir;
 		float iblIntensity;
-		uint32_t featureFlags; // bit0: IBL, bit1: Shadows, bit2: NormalMap
+		uint32_t featureFlags;
 		uint32_t debugViewMode;
 		float bloomStrength;
-		float _pad;
+		uint32_t cascadeDebug; // 0 = off, 1 = show cascade tint
 	};
+	static_assert(sizeof(SceneUBO) % 16 == 0, "SceneUBO must be 16-byte aligned for std140");
 
 	struct ObjectData
 	{
@@ -145,7 +147,7 @@ namespace VKRENDERER
 		VmaAllocation sceneUboAllocation = nullptr;
 		void* sceneUboMapped = nullptr;
 
-		// Indirec Rendering
+		// Indirect Rendering
 		static constexpr uint32_t MAX_INDIRECT_DRAWS = 4096;
 
 		VkBuffer objectBuffer = VK_NULL_HANDLE;
